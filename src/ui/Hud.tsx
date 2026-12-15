@@ -73,7 +73,9 @@ function BallWidget() {
         className={`ballface ${!contactSet && phase === 'aim' ? 'pulse' : ''}`}
         onPointerDown={(e) => {
           audio.unlock();
-          if (useGame.getState().phase !== 'aim') return;
+          const st = useGame.getState();
+          if (st.phase === 'power') return st.lockPower(live.meter);
+          if (st.phase !== 'aim') return;
           (e.target as HTMLElement).setPointerCapture(e.pointerId);
           set(e);
         }}
