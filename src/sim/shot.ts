@@ -52,6 +52,7 @@ export interface WallSetup {
   jumpStart: number;
   jumpDur: number;
   jumpH: number;
+  jumps: boolean[]; // per player: does he jump? (one brave soul sometimes stays down)
 }
 
 export interface ShotSetup {
@@ -105,7 +106,9 @@ export function generateSetup(seed: number, difficulty = 0): ShotSetup {
     jumpStart: 0.03 + r() * 0.14,
     jumpDur: 0.62,
     jumpH: 0.38 + r() * 0.1,
+    jumps: players.map(() => r() > 0.22),
   };
+  if (!wall.jumps.some(Boolean)) wall.jumps[0] = true;
 
   const keeper: KeeperSetup = {
     x0: clamp(x * 0.045, -0.9, 0.9) - side * 0.35,
@@ -148,10 +151,11 @@ export interface Launch {
   dir: V3; // initial horizontal direction
 }
 
-export const DEFAULT_ELEV = 13 * DEG;
+export const DEFAULT_ELEV = 14 * DEG;
 
 export function speedForPower(power: number) {
-  return 15 + 19 * power;
+  // Driven: even a soft strike has pace; full power is ~125 km/h.
+  return 19 + 16 * power;
 }
 
 /** Turn the horizontal toGoal vector by yaw (positive = to the right as the taker sees it). */
@@ -175,7 +179,7 @@ export function launch(setup: ShotSetup, input: ShotInput): Launch {
   const cx = clamp(input.contact.x, -1, 1);
   const cy = clamp(input.contact.y, -1, 1);
   const o = Math.min(1, Math.hypot(cx, cy));
-  const elev = clamp(input.elev - cy * 5 * DEG + elevErr, -2 * DEG, 50 * DEG);
+  const elev = clamp(input.elev - cy * 3 * DEG + elevErr, -2 * DEG, 50 * DEG);
   const dir = yawDir(setup.toGoal, input.yaw + yawErr);
   const v = v3(dir.x * Math.cos(elev) * speed, Math.sin(elev) * speed, dir.z * Math.cos(elev) * speed);
 
@@ -183,7 +187,9 @@ export function launch(setup: ShotSetup, input: ShotInput): Launch {
   let w = v3();
   if (o > 1e-6) {
     const side = (cx / o) * S; // about vertical: +x contact curls left
-    const back = (-cy / o) * S; // about horizontal right-axis: below centre = backspin (lift)
+    // About the horizontal right-axis: below centre = backspin (lift), above = topspin (dip).
+    // Backspin is damped hard: a professional strike doesn't balloon.
+    const back = (-cy / o) * S * (cy < 0 ? 0.35 : 0.8);
     const right = norm(cross(dir, v3(0, 1, 0)));
     w = add(v3(0, side, 0), scale(right, back));
   }
@@ -277,8 +283,9 @@ function collideCapsule(b: BallState, a: V3, c: V3, rad: number, e: number, tang
 function collideWall(b: BallState, w: WallSetup, h: number): number {
   const up = v3(0, 1, 0);
   let hit = 0;
-  for (const pl of w.players) {
-    const c = v3(pl.x, h + WALL_HEIGHT / 2, pl.z);
+  for (let i = 0; i < w.players.length; i++) {
+    const pl = w.players[i];
+    const c = v3(pl.x, (w.jumps[i] ? h : 0) + WALL_HEIGHT / 2, pl.z);
     const rel = sub(b.p, c);
     const lx = dot(rel, w.lat);
     const ly = rel.y;

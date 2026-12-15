@@ -57,6 +57,7 @@ Each match gives you 3–6 moments, depending on your role and minutes, the matc
    - dead centre with high power knuckles it (wobble)
 3. **Power and timing:** a meter oscillates; tap to set the power. A **sweet-spot band** in the meter gives perfect contact. Missing it adds error (spray). Shooting stats widen the band; pressure, fatigue and a weak foot shrink it.
 4. Optional **swipe gesture** for skill shots you've unlocked, like trivela, rabona and Panenka.
+5. **Full-length trajectory preview** (idea from playtesting): normally the preview shows only the first few metres. A full-length preview, showing the whole curve, could be a temporary boost (a consumable, a pet perk, a "hot streak" reward) or a skill unlocked as the player improves (e.g. a *Vision* or *Dead-Ball Wizard* trait).
 
 ### Ball physics
 

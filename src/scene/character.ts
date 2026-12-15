@@ -81,46 +81,51 @@ function joint(parent: THREE.Object3D, x: number, y: number, z = 0) {
   return g;
 }
 
-export const HIP_Y = 0.92;
-export const ARMS_UP_REACH = 2.1; // feet to fingertips with arms straight up
+export const HIP_Y = 0.975;
+export const ARMS_UP_REACH = 2.12; // feet to fingertips with arms straight up
 
 export function buildCharacter(k: Kit): Rig {
   const root = new THREE.Group();
   const hips = joint(root, 0, HIP_Y);
   const body = joint(hips, 0, 0);
   // Shorts block.
-  part(hips, 0.42, 0.22, 0.25, k.shorts, 0, -0.06);
+  part(hips, 0.38, 0.2, 0.23, k.shorts, 0, -0.05);
   const torso = joint(body, 0, 0.02);
-  part(torso, 0.46, 0.58, 0.27, k.shirt, 0, 0.3, 0, 0.06);
-  if (k.trim) part(torso, 0.48, 0.06, 0.29, k.trim, 0, 0.56, 0, 0.02);
-  part(torso, 0.13, 0.08, 0.13, k.skin, 0, 0.62);
-  // Head: a touch oversized.
-  const head = joint(torso, 0, 0.64);
-  part(head, 0.32, 0.34, 0.31, k.skin, 0, 0.17, 0, 0.07);
-  part(head, 0.34, 0.11, 0.33, k.hair, 0, 0.33, -0.01, 0.05);
-  part(head, 0.34, 0.2, 0.08, k.hair, 0, 0.24, -0.135, 0.03);
-  part(head, 0.06, 0.06, 0.02, '#1b1b2a', -0.075, 0.2, 0.158, 0.01);
-  part(head, 0.06, 0.06, 0.02, '#1b1b2a', 0.075, 0.2, 0.158, 0.01);
-  part(head, 0.08, 0.025, 0.02, '#8a4b3c', 0, 0.1, 0.158, 0.008);
+  // V-shaped torso: narrower waist, broader chest and shoulders.
+  part(torso, 0.35, 0.26, 0.22, k.shirt, 0, 0.13, 0, 0.05);
+  part(torso, 0.44, 0.28, 0.25, k.shirt, 0, 0.37, 0, 0.06);
+  if (k.trim) part(torso, 0.2, 0.05, 0.255, k.trim, 0, 0.5, 0.005, 0.02);
+  part(torso, 0.12, 0.08, 0.12, k.skin, 0, 0.55);
+  // Head: still a touch oversized, but less so.
+  const head = joint(torso, 0, 0.57);
+  part(head, 0.27, 0.3, 0.28, k.skin, 0, 0.16, 0, 0.06);
+  part(head, 0.29, 0.09, 0.3, k.hair, 0, 0.3, -0.01, 0.04);
+  part(head, 0.29, 0.18, 0.07, k.hair, 0, 0.22, -0.12, 0.03);
+  part(head, 0.05, 0.05, 0.02, '#1b1b2a', -0.062, 0.185, 0.142, 0.01);
+  part(head, 0.05, 0.05, 0.02, '#1b1b2a', 0.062, 0.185, 0.142, 0.01);
+  part(head, 0.07, 0.018, 0.02, k.hair, -0.062, 0.228, 0.143, 0.006);
+  part(head, 0.07, 0.018, 0.02, k.hair, 0.062, 0.228, 0.143, 0.006);
+  part(head, 0.04, 0.06, 0.04, k.skin, 0, 0.14, 0.15, 0.015);
+  part(head, 0.07, 0.02, 0.02, '#8a4b3c', 0, 0.085, 0.142, 0.008);
 
   const mkArm = (side: 1 | -1) => {
-    const arm = joint(torso, side * 0.3, 0.54);
-    part(arm, 0.14, 0.3, 0.15, k.shirt, 0, -0.13);
+    const arm = joint(torso, side * 0.27, 0.48);
+    part(arm, 0.12, 0.3, 0.13, k.shirt, 0, -0.12);
     const elbow = joint(arm, 0, -0.29);
-    part(elbow, 0.12, 0.27, 0.13, k.skin, 0, -0.12);
-    part(elbow, 0.15, 0.15, 0.15, k.hands ?? k.skin, 0, -0.3, 0, 0.05);
+    part(elbow, 0.1, 0.26, 0.11, k.skin, 0, -0.12);
+    part(elbow, 0.12, 0.13, 0.12, k.hands ?? k.skin, 0, -0.29, 0, 0.04);
     return [arm, elbow] as const;
   };
   const [armL, elbowL] = mkArm(1); // character's left is +x when facing +z
   const [armR, elbowR] = mkArm(-1);
 
   const mkLeg = (side: 1 | -1) => {
-    const leg = joint(hips, side * 0.11, -0.04);
-    part(leg, 0.19, 0.24, 0.21, k.shorts, 0, -0.1);
-    part(leg, 0.16, 0.22, 0.18, k.skin, 0, -0.32);
-    const knee = joint(leg, 0, -0.44);
-    part(knee, 0.15, 0.36, 0.16, k.socks, 0, -0.18);
-    part(knee, 0.15, 0.1, 0.28, k.boots, 0, -0.39, 0.05, 0.03);
+    const leg = joint(hips, side * 0.1, -0.04);
+    part(leg, 0.18, 0.22, 0.2, k.shorts, 0, -0.09);
+    part(leg, 0.15, 0.26, 0.16, k.skin, 0, -0.33);
+    const knee = joint(leg, 0, -0.47);
+    part(knee, 0.13, 0.38, 0.14, k.socks, 0, -0.19);
+    part(knee, 0.13, 0.09, 0.27, k.boots, 0, -0.42, 0.05, 0.03);
     return [leg, knee] as const;
   };
   const [legL, kneeL] = mkLeg(1);

@@ -107,6 +107,20 @@ export function Ball() {
 
 export function AimPreview() {
   const N = 12;
+  const shadows = useMemo(() => {
+    const geo = new THREE.CircleGeometry(0.07, 12).rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({ color: '#0b3d18', transparent: true, opacity: 0.45, depthWrite: false });
+    const m = new THREE.InstancedMesh(geo, mat, N);
+    m.frustumCulled = false;
+    m.renderOrder = 1;
+    return m;
+  }, []);
+  const stalk = useMemo(() => {
+    const geo = new THREE.CylinderGeometry(0.012, 0.012, 1, 6).translate(0, 0.5, 0);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.6, depthWrite: false }));
+    m.frustumCulled = false;
+    return m;
+  }, []);
   const mesh = useMemo(() => {
     const geo = new THREE.SphereGeometry(0.06, 8, 6);
     const mat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false });
@@ -121,6 +135,8 @@ export function AimPreview() {
     const s = useGame.getState();
     const show = s.phase === 'aim' || s.phase === 'power';
     mesh.visible = show;
+    shadows.visible = show;
+    stalk.visible = show;
     if (!show) return;
     if (live.aimDirty) {
       live.aimDirty = false;
@@ -130,12 +146,28 @@ export function AimPreview() {
         const sc = 1 - (i / N) * 0.6;
         tmp.makeScale(sc, sc, sc).setPosition(p.x, p.y, p.z);
         mesh.setMatrixAt(i, tmp);
+        // Shadow shrinks and fades as the ball climbs: an instant read of height.
+        const ss = sc * Math.max(0.5, 1.2 - p.y * 0.25);
+        tmp.makeScale(ss, 1, ss).setPosition(p.x, 0.02, p.z);
+        shadows.setMatrixAt(i, tmp);
       }
       mesh.instanceMatrix.needsUpdate = true;
+      shadows.instanceMatrix.needsUpdate = true;
+      const last = pts[pts.length - 1];
+      if (last) {
+        stalk.position.set(last.x, 0.02, last.z);
+        stalk.scale.set(1, Math.max(0.01, last.y - 0.02), 1);
+      }
     }
     (mesh.material as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(live.clock * 6) * 0.25;
   });
-  return <primitive object={mesh} />;
+  return (
+    <group>
+      <primitive object={mesh} />
+      <primitive object={shadows} />
+      <primitive object={stalk} />
+    </group>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -195,7 +227,7 @@ export function Taker() {
     const f = yawDir(s.setup.toGoal, s.yaw);
     const right = new THREE.Vector3(-f.z, 0, f.x);
     const fv = new THREE.Vector3(f.x, 0, f.z);
-    const start = new THREE.Vector3(B.x, 0, B.z).addScaledVector(fv, -2.3).addScaledVector(right, -1.25);
+    const start = new THREE.Vector3(B.x, 0, B.z).addScaledVector(fv, -1.9).addScaledVector(right, -0.8);
     const plant = new THREE.Vector3(B.x, 0, B.z).addScaledVector(fv, -0.32).addScaledVector(right, -0.3);
     resetPose(rig);
     let pos = start;
@@ -255,22 +287,34 @@ export function Wall() {
     const k = Math.min(1, h / Math.max(0.01, w.jumpH));
     rigs.forEach((r, i) => {
       const p = w.players[i];
+      const jumps = w.jumps[i];
       resetPose(r);
-      r.root.position.set(p.x, h, p.z);
+      r.root.position.set(p.x, jumps ? h : 0, p.z);
       r.root.rotation.y = Math.atan2(-w.fwd.x, -w.fwd.z);
       // Hands protecting, knees tucking as they jump.
       r.armL.rotation.set(-0.35, 0, -0.32);
       r.armR.rotation.set(-0.35, 0, 0.32);
       r.elbowL.rotation.x = -0.5;
       r.elbowR.rotation.x = -0.5;
-      r.legL.rotation.x = r.legR.rotation.x = -0.35 * k;
-      r.kneeL.rotation.x = r.kneeR.rotation.x = 0.7 * k;
+      if (jumps) {
+        r.legL.rotation.x = r.legR.rotation.x = -0.35 * k;
+        r.kneeL.rotation.x = r.kneeR.rotation.x = 0.7 * k;
+      } else if (t !== null) {
+        // The one who stays down turns his face away.
+        const f = Math.min(1, Math.max(0, (t - w.jumpStart) / 0.15)) * (1 - Math.min(1, Math.max(0, (t - 0.9) / 0.4)));
+        r.torso.rotation.y = 0.55 * f;
+        r.head.rotation.y = 0.7 * f;
+        r.head.rotation.x = 0.3 * f;
+        r.hips.position.y = HIP_Y - 0.06 * f;
+        r.kneeL.rotation.x = r.kneeR.rotation.x = 0.25 * f;
+        r.legL.rotation.x = r.legR.rotation.x = -0.12 * f;
+      }
       if (t === null) {
         r.hips.position.y = HIP_Y + Math.sin(live.clock * 3 + i * 1.7) * 0.01;
         r.head.rotation.y = Math.sin(live.clock * 0.7 + i) * 0.15;
       }
       blobs[i].position.set(p.x, 0.015, p.z);
-      blobs[i].scale.setScalar(0.9 - h * 0.6);
+      blobs[i].scale.setScalar(jumps ? 0.9 - h * 0.6 : 0.9);
     });
   });
   return (

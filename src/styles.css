@@ -395,7 +395,7 @@ body,
   position: absolute;
   left: 0;
   right: 0;
-  top: 22%;
+  top: 54%;
   text-align: center;
   animation: bannerIn 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both;
   transition: top 0.3s, transform 0.3s;

@@ -70,7 +70,7 @@ function freshKick(seed: number, streak: number) {
     setup: generateSetup(seed, difficultyFor(streak)),
     yaw: 0,
     elev: DEFAULT_ELEV,
-    contact: { x: 0.45, y: -0.2 },
+    contact: { x: 0.45, y: 0 },
     contactSet: false,
     record: null,
     banner: null,

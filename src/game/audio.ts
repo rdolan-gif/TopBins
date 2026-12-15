@@ -110,6 +110,27 @@ class AudioEngine {
     n.stop(t + 0.06);
   }
 
+  /** Air rush of the ball in flight: louder and brighter the harder it's struck. */
+  whoosh(speed: number, dur = 1.3) {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const k = Math.min(1, Math.max(0, (speed - 18) / 16));
+    const n = this.src();
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 1.6;
+    f.frequency.setValueAtTime(700 + k * 700, t);
+    f.frequency.exponentialRampToValueAtTime(320, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.18 + k * 0.32, t + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    n.connect(f).connect(g).connect(this.master);
+    n.start(t, Math.random());
+    n.stop(t + dur + 0.05);
+  }
+
   thud(strength: number) {
     if (!this.ctx) return;
     const ctx = this.ctx;

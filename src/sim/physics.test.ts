@@ -155,4 +155,22 @@ describe('shots', () => {
     expect(bad.perfect).toBe(false);
     expect(bad.spray).toBeGreaterThan(0.5);
   });
+
+  it('every wall has at least one jumper', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const w = generateSetup(seed).wall;
+      expect(w.jumps.length).toBe(w.players.length);
+      expect(w.jumps.some(Boolean)).toBe(true);
+    }
+  });
+
+  it('the keeper gets to a firm shot just off his body', () => {
+    const s = { ...openSetup(24), keeper: { x0: 0, z: 0.55, react: 0.3, reach: 1, readNoise: 0.38 } };
+    let saves = 0;
+    for (let yaw = -2; yaw <= 2; yaw += 0.5) {
+      const r = simulateShot(s, { yaw: yaw * DEG, elev: 9 * DEG, contact: { x: 0, y: 0.3 }, power: 0.65 });
+      if (r.result.keeperTouched) saves++;
+    }
+    expect(saves).toBeGreaterThanOrEqual(8);
+  });
 });

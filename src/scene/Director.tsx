@@ -46,6 +46,7 @@ export function Director() {
       live.runT += dt;
       if (live.runT >= RUNUP) {
         audio.kick(s.record?.launch.speed ?? 25);
+        audio.whoosh(s.record?.launch.speed ?? 25, Math.min(1.6, (s.record?.result.revealT ?? 1.2) + 0.2));
         live.shake = Math.max(live.shake, 0.15);
         s.beginFlight();
       }
@@ -68,7 +69,10 @@ export function Director() {
       if (e.t < prevT - 1e-6 && e.type === 'kick') continue;
       switch (e.type) {
         case 'kick':
-          if (replay) audio.kick(e.strength);
+          if (replay) {
+            audio.kick(e.strength);
+            audio.whoosh(e.strength, 1.8);
+          }
           break;
         case 'ground':
           audio.thud(Math.min(8, e.strength * 2));
@@ -140,12 +144,14 @@ export function Director() {
 /** Aim camera: behind the ball, pitched down so the goal sits in the upper third and the ball near the bottom. */
 export function aimCamera(B: { x: number; z: number }, g: { x: number; z: number }, distance: number, aspect: number, pos: THREE.Vector3, look: THREE.Vector3) {
   const back = 5.2;
-  pos.set(B.x - g.x * back, 2.45, B.z - g.z * back);
+  // Offset slightly toward the taker's side (left of the ball) so he's in shot.
+  const side = -0.7;
+  pos.set(B.x - g.x * back - g.z * side, 2.45, B.z - g.z * back + g.x * side);
   const pitch = 10 * THREE.MathUtils.DEG2RAD;
   look.set(pos.x + g.x * Math.cos(pitch) * 20, pos.y - Math.sin(pitch) * 20, pos.z + g.z * Math.cos(pitch) * 20);
-  // Fit ~13 m of width at the goal.
+  // Fit ~15 m of width at the goal, never narrower than 26 degrees (keeps the taker in shot).
   const D = distance + back;
-  const hfov = 2 * Math.atan(6.5 / D);
+  const hfov = Math.max(26 * THREE.MathUtils.DEG2RAD, 2 * Math.atan(7.5 / D));
   const vfov = 2 * Math.atan(Math.tan(hfov / 2) / Math.max(aspect, 0.3));
   return THREE.MathUtils.clamp(vfov * THREE.MathUtils.RAD2DEG, 34, 62);
 }
@@ -210,10 +216,12 @@ export function CameraRig() {
           THREE.MathUtils.lerp(tmpPos.z, 7.5, p),
         );
         fov = THREE.MathUtils.lerp(fov, 56, p);
+        // Frame the scoring point itself, slightly above centre, so the corner sits in the upper middle.
+        const cy = rec.result.crossing?.y ?? 1.2;
         tmpLook.set(
-          THREE.MathUtils.lerp(tmpLook.x, bx, p),
-          THREE.MathUtils.lerp(tmpLook.y, Math.max(by, 1.2), p),
-          THREE.MathUtils.lerp(tmpLook.z, Math.max(bz, -0.6), p),
+          THREE.MathUtils.lerp(tmpLook.x, cx * 0.85, p),
+          THREE.MathUtils.lerp(tmpLook.y, cy * 0.75 + 0.2, p),
+          THREE.MathUtils.lerp(tmpLook.z, -0.4, p),
         );
         follow = 4 + p * 6;
       }

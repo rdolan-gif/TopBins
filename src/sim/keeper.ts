@@ -68,9 +68,10 @@ export class Keeper {
       this.mode = 2;
       return;
     }
-    // Imperfect read.
-    const tx = c.x + (this.rand() * 2 - 1) * this.s.readNoise;
-    const ty = Math.max(0.15, c.y + (this.rand() * 2 - 1) * this.s.readNoise * 0.6);
+    // Imperfect read, but sharp on anything near him.
+    const near = clamp(Math.abs(c.x - this.s.x0) / 1.8, 0.25, 1);
+    const tx = c.x + (this.rand() * 2 - 1) * this.s.readNoise * near;
+    const ty = Math.max(0.15, c.y + (this.rand() * 2 - 1) * this.s.readNoise * 0.6 * near);
     if (Math.abs(tx) > GOAL_HALF_W + 0.55 || ty > GOAL_H + 0.45) {
       this.mode = 2; // going wide: watch it
       return;
@@ -88,11 +89,11 @@ export class Keeper {
     }
     const dlen = Math.hypot(dx, dy);
     this.H1 = v3(C.x + dx, C.y + dy, this.s.z);
-    if (dlen < 0.5) {
+    if (dlen < 0.75) {
       // Ball straight at him: hands to it, small hop for high ones.
       this.F1 = v3(this.s.x0, clamp(ty - 1.95, 0, 0.4), this.s.z);
       this.H1 = v3(C.x + dx, Math.max(C.y + dy, 0.6), this.s.z);
-      this.dur = 0.22;
+      this.dur = 0.16;
     } else {
       const u = norm(v3(dx, dy, 0));
       const F1 = sub(this.H1, v3(u.x * 2.05, u.y * 2.05, 0));
