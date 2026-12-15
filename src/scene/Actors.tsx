@@ -6,7 +6,8 @@ import { ballAt, keeperAt, wallAt } from '../game/playback';
 import { useGame } from '../game/store';
 import { BALL_R } from '../sim/constants';
 import { previewPath, yawDir } from '../sim/shot';
-import { buildCharacter, HAIRS, HIP_Y, KITS, resetPose, Rig, SKINS } from './character';
+import { HERO_LOOK, randomLook, TEAM_KITS } from '../game/look';
+import { buildCharacter, disposeRig, HIP_Y, resetPose, Rig } from './character';
 import { ballTexture } from './textures';
 
 // ---------------------------------------------------------------------------
@@ -219,7 +220,7 @@ function poseStrike(r: Rig, ft: number) {
 }
 
 export function Taker() {
-  const rig = useMemo(() => buildCharacter(KITS.home), []);
+  const rig = useMemo(() => buildCharacter(HERO_LOOK), []);
   const blob = useMemo(() => makeBlob(1.1), []);
   useFrame(() => {
     const s = useGame.getState();
@@ -272,12 +273,12 @@ export function Wall() {
   const setup = useGame((s) => s.setup);
   const rigs = useMemo(() => {
     return setup.wall.players.map((_, i) =>
-      buildCharacter({ ...KITS.away, skin: SKINS[(i * 3 + setup.seed) % SKINS.length], hair: HAIRS[(i * 5 + setup.seed) % HAIRS.length] }),
+      buildCharacter(randomLook(setup.seed * 31 + i * 7919, TEAM_KITS.away)),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kickNo, setup]);
   const blobs = useMemo(() => rigs.map(() => makeBlob(1)), [rigs]);
-  useEffect(() => () => void 0, [rigs]);
+  useEffect(() => () => rigs.forEach(disposeRig), [rigs]);
 
   useFrame(() => {
     const s = useGame.getState();
@@ -333,7 +334,7 @@ export function Wall() {
 // Keeper
 
 export function Keeper() {
-  const rig = useMemo(() => buildCharacter(KITS.keeper), []);
+  const rig = useMemo(() => buildCharacter(randomLook(4242, TEAM_KITS.keeper, { keeper: true })), []);
   const blob = useMemo(() => makeBlob(1.3), []);
   const k = useMemo(() => new Array(8).fill(0), []);
   const ballOut = useMemo(() => [0, 0, 0], []);

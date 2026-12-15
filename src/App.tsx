@@ -1,8 +1,17 @@
 import { Canvas } from '@react-three/fiber';
+import { useEffect, useState } from 'react';
+import { Lineup } from './scene/Lineup';
 import { GameScene } from './scene/GameScene';
 import { Hud } from './ui/Hud';
 
 export default function App() {
+  const [hash, setHash] = useState(() => window.location.hash);
+  useEffect(() => {
+    const on = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  if (hash === '#lineup') return <Lineup />;
   return (
     <div className="app">
       <div className="stage">

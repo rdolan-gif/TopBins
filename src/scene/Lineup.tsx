@@ -1,0 +1,128 @@
+import { Canvas, useFrame } from '@react-three/fiber';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { HERO_LOOK, Look, randomLook, TEAM_KITS } from '../game/look';
+import { buildCharacter, disposeRig, HIP_Y, resetPose } from './character';
+import { toon } from './textures';
+
+// Character review page (#lineup): a squad photo of generated looks.
+
+// Team-photo layout: back row up on a step, front row between them. [x, y, z]
+const SLOTS: [number, number, number][] = [
+  [-1.2, 0.5, -1.1],
+  [-0.4, 0.5, -1.1],
+  [0.4, 0.5, -1.1],
+  [1.2, 0.5, -1.1],
+  [-0.8, 0, 0.4],
+  [0, 0, 0.4],
+  [0.8, 0, 0.4],
+];
+
+function Squad({ seed, turned }: { seed: number; turned: boolean }) {
+  const rigs = useMemo(() => {
+    const kits = [TEAM_KITS.home, TEAM_KITS.away];
+    const looks: Look[] = SLOTS.map((_, i) =>
+      i === 5 ? (seed === 1 ? HERO_LOOK : randomLook(seed * 13 + i, TEAM_KITS.home)) : i === 0 ? randomLook(seed * 13 + i, TEAM_KITS.keeper, { keeper: true }) : randomLook(seed * 13 + i, kits[i % 2]),
+    );
+    return looks.map((l) => buildCharacter(l));
+  }, [seed]);
+  useEffect(() => () => rigs.forEach(disposeRig), [rigs]);
+  const yaw = useRef(0);
+  useFrame(({ clock }, dt) => {
+    yaw.current += ((turned ? Math.PI : 0) - yaw.current) * Math.min(1, dt * 5);
+    const t = clock.elapsedTime;
+    rigs.forEach((r, i) => {
+      resetPose(r);
+      const [x, y, z] = SLOTS[i];
+      r.root.position.set(x, y, z);
+      r.root.rotation.y = yaw.current - x * 0.12;
+      r.hips.position.y = HIP_Y + Math.sin(t * 2 + i) * 0.008;
+      r.armL.rotation.z = 0.12 + Math.sin(t * 1.3 + i) * 0.03;
+      r.armR.rotation.z = -0.12 - Math.sin(t * 1.1 + i) * 0.03;
+      r.head.rotation.y = Math.sin(t * 0.6 + i * 1.7) * 0.25;
+      if (i === 0) {
+        r.armL.rotation.z = 0.5;
+        r.armR.rotation.z = -0.5;
+      }
+    });
+  });
+  return (
+    <group>
+      {rigs.map((r, i) => (
+        <primitive key={i} object={r.root} />
+      ))}
+    </group>
+  );
+}
+
+function Room() {
+  const floor = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d')!;
+    for (let i = 0; i < 8; i++) {
+      g.fillStyle = i % 2 ? '#2f8a3a' : '#38974a';
+      g.fillRect(0, i * 32, 256, 32);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(3, 3);
+    return t;
+  }, []);
+  return (
+    <group>
+      <mesh rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[20, 20]} />
+        <meshLambertMaterial map={floor} />
+      </mesh>
+      <mesh position={[0, 0.25, -1.1]} material={toon('#e9eef5')}>
+        <boxGeometry args={[4, 0.5, 0.9]} />
+      </mesh>
+      <mesh position={[0, 3, -2.2]} material={toon('#1d1d3a')}>
+        <boxGeometry args={[20, 6, 0.2]} />
+      </mesh>
+      {[-2.4, -1.2, 0, 1.2, 2.4].map((x) => (
+        <mesh key={x} position={[x, 1.6, -2.05]} material={toon('#2a2a52')}>
+          <boxGeometry args={[1.05, 2.4, 0.1]} />
+        </mesh>
+      ))}
+      <mesh position={[0, 3.2, -2.0]} material={toon('#ff3d6e')}>
+        <boxGeometry args={[20, 0.12, 0.1]} />
+      </mesh>
+    </group>
+  );
+}
+
+export function Lineup() {
+  const [seed, setSeed] = useState(1);
+  const [turned, setTurned] = useState(false);
+  return (
+    <div className="app">
+      <div className="stage">
+        <Canvas dpr={[1, 1.6]} camera={{ fov: 40, position: [0, 1.55, 8.6] }} onCreated={({ camera }) => camera.lookAt(0, 1.2, 0)}>
+          <color attach="background" args={['#1d1d3a']} />
+          <hemisphereLight args={['#ffffff', '#3d8a3a', 1.4]} />
+          <directionalLight position={[3, 6, 5]} intensity={2} />
+          <Room />
+          <Squad seed={seed} turned={turned} />
+        </Canvas>
+        <div className="lineup-ui">
+          <div className="lineup-title">Squad lineup</div>
+          <div className="lineup-sub">Look #{seed}{seed === 1 ? ' · your player is front centre' : ''}</div>
+          <div className="lineup-buttons">
+            <button className="btn ghost" onClick={() => setTurned((t) => !t)}>
+              {turned ? 'Face front' : 'Turn around'}
+            </button>
+            <button className="btn go" onClick={() => setSeed((s) => s + 1)}>
+              Shuffle
+            </button>
+          </div>
+          <a className="lineup-back" href="#">
+            ← Back to the game
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}

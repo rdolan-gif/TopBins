@@ -1,21 +1,11 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { vertexToon } from './textures';
+import type { Look } from '../game/look';
+import { toonGradient, vertexToon } from './textures';
 
-// Chunky, bevelled-box footballer. Faces +z, feet at y = 0, ~1.86 m tall.
-// Joints are plain Groups so code-driven animation can rotate them.
-
-export interface Kit {
-  shirt: string;
-  shorts: string;
-  socks: string;
-  skin: string;
-  hair: string;
-  boots: string;
-  hands?: string; // gloves for keepers
-  trim?: string;
-}
+// Chunky, bevelled-box footballer built from a Look (base figure + swappable parts).
+// Faces +z, feet at y = 0, ~1.88 m tall. Joints are plain Groups for code-driven animation.
 
 export interface Rig {
   root: THREE.Group;
@@ -38,7 +28,8 @@ function box(w: number, h: number, d: number, r = 0.035) {
   const k = `${w}|${h}|${d}|${r}`;
   let g = geoCache.get(k);
   if (!g) {
-    g = new RoundedBoxGeometry(w, h, d, 2, r);
+    // Thin trims and strips don't need smooth bevels: one segment saves most of the triangles.
+    g = new RoundedBoxGeometry(w, h, d, r <= 0.03 ? 1 : 2, r);
     geoCache.set(k, g);
   }
   return g;
@@ -48,8 +39,9 @@ function box(w: number, h: number, d: number, r = 0.035) {
 // so a whole character costs ~11 draw calls instead of ~25.
 const pending = new Map<THREE.Object3D, THREE.BufferGeometry[]>();
 
-function part(parent: THREE.Object3D, w: number, h: number, d: number, color: string, x: number, y: number, z = 0, r?: number) {
+function part(parent: THREE.Object3D, w: number, h: number, d: number, color: string, x: number, y: number, z = 0, r?: number, rotZ = 0) {
   const g = box(w, h, d, r).clone();
+  if (rotZ) g.rotateZ(rotZ);
   g.translate(x, y, z);
   const c = new THREE.Color(color);
   const n = g.attributes.position.count;
@@ -84,36 +76,325 @@ function joint(parent: THREE.Object3D, x: number, y: number, z = 0) {
 export const HIP_Y = 0.975;
 export const ARMS_UP_REACH = 2.12; // feet to fingertips with arms straight up
 
-export function buildCharacter(k: Kit): Rig {
+const INK = '#1b1b2a';
+
+// ---------------------------------------------------------------------------
+// Painted faces and shirt numbers (canvas textures, cached by recipe)
+
+const texCache = new Map<string, THREE.Texture>();
+const matCache = new Map<string, THREE.Material>();
+
+function canvasTex(key: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
+  let t = texCache.get(key);
+  if (!t) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    draw(c.getContext('2d')!);
+    t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    texCache.set(key, t);
+  }
+  return t;
+}
+
+function decalMat(key: string, tex: THREE.Texture) {
+  let m = matCache.get(key);
+  if (!m) {
+    m = new THREE.MeshToonMaterial({ map: tex, gradientMap: toonGradient(), transparent: true, alphaTest: 0.4, depthWrite: true });
+    matCache.set(key, m);
+  }
+  return m;
+}
+
+// Face canvas covers the head front: x in [-0.135, 0.135], y in [0.01, 0.31] (head-local).
+const FW = 128;
+const fx = (x: number) => ((x + 0.135) / 0.27) * FW;
+const fy = (y: number) => ((0.31 - y) / 0.3) * FW;
+
+function drawFace(g: CanvasRenderingContext2D, look: Look) {
+  const { eyes, brows, mouth, facial } = look.face;
+  const hair = look.hair.color;
+  g.clearRect(0, 0, FW, FW);
+  g.fillStyle = INK;
+  g.strokeStyle = INK;
+  g.lineCap = 'round';
+  // Facial hair first (under the features).
+  if (facial === 'stubble') {
+    g.fillStyle = hair;
+    g.globalAlpha = 0.28;
+    g.beginPath();
+    g.moveTo(fx(-0.13), fy(0.12));
+    g.quadraticCurveTo(fx(0), fy(-0.06), fx(0.13), fy(0.12));
+    g.lineTo(fx(0.13), FW);
+    g.lineTo(fx(-0.13), FW);
+    g.fill();
+    g.globalAlpha = 1;
+  }
+  // Eyes.
+  for (const side of [-1, 1]) {
+    const cx = fx(side * 0.062);
+    const cy = fy(0.185);
+    g.fillStyle = INK;
+    if (eyes === 'block') g.fillRect(cx - 5, cy - 8, 10, 16);
+    else if (eyes === 'round') {
+      g.beginPath();
+      g.arc(cx, cy, 6.5, 0, Math.PI * 2);
+      g.fill();
+    } else if (eyes === 'narrow') g.fillRect(cx - 8, cy - 3, 16, 6);
+    else if (eyes === 'happy') {
+      g.lineWidth = 4.5;
+      g.beginPath();
+      g.arc(cx, cy + 4, 7, Math.PI * 1.15, Math.PI * 1.85);
+      g.stroke();
+    } else {
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.arc(cx, cy, 8.5, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = INK;
+      g.beginPath();
+      g.arc(cx + side * -1.5, cy + 1, 4.5, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  // Brows (in the hair colour, darkened so blondes still read).
+  const browCol = new THREE.Color(hair).multiplyScalar(0.55).getStyle();
+  g.fillStyle = browCol;
+  g.strokeStyle = browCol;
+  for (const side of [-1, 1]) {
+    const cx = fx(side * 0.062);
+    const cy = fy(0.232);
+    g.save();
+    g.translate(cx, cy);
+    if (brows === 'flat') g.fillRect(-10, -2.5, 20, 5);
+    else if (brows === 'thick') g.fillRect(-12, -4.5, 24, 9);
+    else if (brows === 'angry' || brows === 'worried') {
+      g.rotate((brows === 'angry' ? 0.38 : -0.32) * -side);
+      g.fillRect(-11, -3, 22, 6.5);
+    } else if (brows === 'arched') {
+      g.lineWidth = 4.5;
+      g.beginPath();
+      g.arc(0, 6, 10, Math.PI * 1.2, Math.PI * 1.8);
+      g.stroke();
+    }
+    g.restore();
+  }
+  // Mouth.
+  const mx = fx(0);
+  const my = fy(0.088);
+  g.fillStyle = INK;
+  g.strokeStyle = INK;
+  g.lineWidth = 4;
+  if (mouth === 'line') g.fillRect(mx - 11, my - 2, 22, 4.5);
+  else if (mouth === 'smile') {
+    g.beginPath();
+    g.arc(mx, my - 8, 12, Math.PI * 0.2, Math.PI * 0.8);
+    g.stroke();
+  } else if (mouth === 'grin') {
+    g.fillStyle = '#5a1f1f';
+    g.beginPath();
+    g.moveTo(mx - 14, my - 5);
+    g.quadraticCurveTo(mx, my + 16, mx + 14, my - 5);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.fillRect(mx - 11, my - 5, 22, 4);
+  } else if (mouth === 'frown') {
+    g.beginPath();
+    g.arc(mx, my + 10, 11, Math.PI * 1.2, Math.PI * 1.8);
+    g.stroke();
+  } else if (mouth === 'smirk') {
+    g.beginPath();
+    g.moveTo(mx - 11, my + 1);
+    g.lineTo(mx + 6, my + 1);
+    g.quadraticCurveTo(mx + 11, my, mx + 12, my - 5);
+    g.stroke();
+  } else {
+    g.beginPath();
+    g.ellipse(mx, my, 5, 6.5, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  // Moustache / goatee on top of the mouth.
+  g.fillStyle = hair;
+  if (facial === 'moustache') {
+    g.beginPath();
+    g.moveTo(mx - 15, my - 5);
+    g.lineTo(mx + 15, my - 5);
+    g.lineTo(mx + 12, my - 12);
+    g.lineTo(mx - 12, my - 12);
+    g.fill();
+  } else if (facial === 'goatee') {
+    g.fillRect(mx - 7, my + 6, 14, 14);
+    g.fillRect(mx - 13, my - 12, 26, 5);
+  }
+}
+
+function faceKey(l: Look) {
+  return `f|${l.face.eyes}|${l.face.brows}|${l.face.mouth}|${l.face.facial}|${l.hair.color}`;
+}
+
+function numberTex(n: number, color: string, outline: string) {
+  return canvasTex(`n|${n}|${color}|${outline}`, 128, 128, (g) => {
+    g.font = '900 92px Rubik, "Arial Black", Impact, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    g.lineWidth = 10;
+    g.strokeStyle = outline;
+    g.strokeText(String(n), 64, 70);
+    g.fillStyle = color;
+    g.fillText(String(n), 64, 70);
+  });
+}
+
+const planeGeo = new THREE.PlaneGeometry(1, 1);
+
+// ---------------------------------------------------------------------------
+// Hair: chunky meshes per style. Head box: 0.27 x 0.30 x 0.28, centred at y = 0.16.
+
+function buildHair(head: THREE.Object3D, look: Look) {
+  const c = look.hair.color;
+  const cap = (h = 0.08) => part(head, 0.29, h, 0.3, c, 0, 0.31 - h / 2 + 0.035, -0.01, 0.035);
+  const back = (h = 0.18) => part(head, 0.29, h, 0.07, c, 0, 0.3 - h / 2 + 0.01, -0.12, 0.03);
+  const sides = () => {
+    part(head, 0.03, 0.1, 0.2, c, -0.142, 0.25, -0.04, 0.01);
+    part(head, 0.03, 0.1, 0.2, c, 0.142, 0.25, -0.04, 0.01);
+  };
+  switch (look.hair.style) {
+    case 'bald':
+      break;
+    case 'buzz':
+      part(head, 0.282, 0.035, 0.292, c, 0, 0.31, -0.004, 0.015);
+      part(head, 0.282, 0.12, 0.03, c, 0, 0.25, -0.135, 0.01);
+      break;
+    case 'crop':
+      cap();
+      back();
+      break;
+    case 'fringe':
+      cap();
+      back();
+      part(head, 0.29, 0.06, 0.05, c, 0, 0.28, 0.13, 0.02);
+      break;
+    case 'quiff':
+      cap();
+      back();
+      sides();
+      part(head, 0.22, 0.12, 0.13, c, 0, 0.37, 0.07, 0.04);
+      break;
+    case 'mohawk':
+      part(head, 0.07, 0.13, 0.32, c, 0, 0.37, -0.01, 0.025);
+      break;
+    case 'afro':
+      part(head, 0.37, 0.22, 0.37, c, 0, 0.34, -0.03, 0.09);
+      break;
+    case 'spikes':
+      cap(0.06);
+      back();
+      for (const [x, z] of [
+        [-0.08, 0.06],
+        [0.04, 0.08],
+        [0.1, -0.02],
+        [-0.04, -0.06],
+        [0.02, -0.01],
+      ])
+        part(head, 0.065, 0.09, 0.065, c, x, 0.37, z, 0.015);
+      break;
+    case 'long':
+      cap();
+      sides();
+      part(head, 0.3, 0.34, 0.07, c, 0, 0.17, -0.13, 0.03);
+      break;
+    case 'bun':
+      cap();
+      back();
+      part(head, 0.12, 0.11, 0.12, c, 0, 0.38, -0.09, 0.04);
+      break;
+    case 'curtains':
+      cap();
+      back();
+      part(head, 0.12, 0.08, 0.05, c, -0.08, 0.27, 0.13, 0.02);
+      part(head, 0.12, 0.08, 0.05, c, 0.08, 0.27, 0.13, 0.02);
+      break;
+  }
+  if (look.face.facial === 'beard') part(head, 0.29, 0.085, 0.296, c, 0, 0.04, 0.002, 0.03);
+}
+
+// ---------------------------------------------------------------------------
+// Kit patterns as thin overlay boxes on the torso (no textures, no extra draw calls).
+
+function buildKit(torso: THREE.Object3D, look: Look) {
+  const k = look.kit;
+  const p = k.primary;
+  const s2 = k.secondary;
+  part(torso, 0.35, 0.26, 0.22, p, 0, 0.13, 0, 0.05);
+  part(torso, 0.44, 0.28, 0.25, p, 0, 0.37, 0, 0.06);
+  part(torso, 0.2, 0.05, 0.255, s2, 0, 0.5, 0.005, 0.02); // collar
+  switch (k.pattern) {
+    case 'stripes':
+      for (const x of [-0.13, 0, 0.13]) {
+        part(torso, 0.055, 0.262, 0.226, s2, x * 0.82, 0.13, 0, 0.012);
+        part(torso, 0.055, 0.282, 0.256, s2, x, 0.37, 0, 0.012);
+      }
+      break;
+    case 'hoops':
+      part(torso, 0.356, 0.07, 0.226, s2, 0, 0.11, 0, 0.012);
+      part(torso, 0.446, 0.07, 0.256, s2, 0, 0.3, 0, 0.012);
+      part(torso, 0.446, 0.06, 0.256, s2, 0, 0.44, 0, 0.012);
+      break;
+    case 'halves':
+      part(torso, 0.178, 0.262, 0.226, s2, 0.087, 0.13, 0, 0.012);
+      part(torso, 0.222, 0.282, 0.256, s2, 0.11, 0.37, 0, 0.012);
+      break;
+    case 'sash':
+      part(torso, 0.085, 0.5, 0.258, s2, 0, 0.27, 0, 0.012, 0.62);
+      break;
+    case 'band':
+      part(torso, 0.446, 0.08, 0.256, s2, 0, 0.36, 0, 0.012);
+      break;
+    default:
+      break;
+  }
+}
+
+export function buildCharacter(look: Look): Rig {
+  const k = look.kit;
   const root = new THREE.Group();
   const hips = joint(root, 0, HIP_Y);
   const body = joint(hips, 0, 0);
-  // Shorts block.
   part(hips, 0.38, 0.2, 0.23, k.shorts, 0, -0.05);
   const torso = joint(body, 0, 0.02);
-  // V-shaped torso: narrower waist, broader chest and shoulders.
-  part(torso, 0.35, 0.26, 0.22, k.shirt, 0, 0.13, 0, 0.05);
-  part(torso, 0.44, 0.28, 0.25, k.shirt, 0, 0.37, 0, 0.06);
-  if (k.trim) part(torso, 0.2, 0.05, 0.255, k.trim, 0, 0.5, 0.005, 0.02);
-  part(torso, 0.12, 0.08, 0.12, k.skin, 0, 0.55);
-  // Head: still a touch oversized, but less so.
-  const head = joint(torso, 0, 0.57);
-  part(head, 0.27, 0.3, 0.28, k.skin, 0, 0.16, 0, 0.06);
-  part(head, 0.29, 0.09, 0.3, k.hair, 0, 0.3, -0.01, 0.04);
-  part(head, 0.29, 0.18, 0.07, k.hair, 0, 0.22, -0.12, 0.03);
-  part(head, 0.05, 0.05, 0.02, '#1b1b2a', -0.062, 0.185, 0.142, 0.01);
-  part(head, 0.05, 0.05, 0.02, '#1b1b2a', 0.062, 0.185, 0.142, 0.01);
-  part(head, 0.07, 0.018, 0.02, k.hair, -0.062, 0.228, 0.143, 0.006);
-  part(head, 0.07, 0.018, 0.02, k.hair, 0.062, 0.228, 0.143, 0.006);
-  part(head, 0.04, 0.06, 0.04, k.skin, 0, 0.14, 0.15, 0.015);
-  part(head, 0.07, 0.02, 0.02, '#8a4b3c', 0, 0.085, 0.142, 0.008);
+  buildKit(torso, look);
+  part(torso, 0.12, 0.08, 0.12, look.skin, 0, 0.55);
+  // Shirt number on the back.
+  const num = new THREE.Mesh(planeGeo, decalMat(`n|${k.number}|${k.numberColor}|${k.primary}`, numberTex(k.number, k.numberColor, k.primary)));
+  num.scale.set(0.24, 0.24, 1);
+  num.position.set(0, 0.34, -0.128);
+  num.rotation.y = Math.PI;
+  torso.add(num);
 
+  // Head: base block, ears, nose, painted face, hair.
+  const head = joint(torso, 0, 0.57);
+  part(head, 0.27, 0.3, 0.28, look.skin, 0, 0.16, 0, 0.06);
+  part(head, 0.035, 0.075, 0.06, look.skin, -0.145, 0.17, -0.01, 0.012);
+  part(head, 0.035, 0.075, 0.06, look.skin, 0.145, 0.17, -0.01, 0.012);
+  part(head, 0.045, 0.06, 0.04, look.skin, 0, 0.14, 0.15, 0.015);
+  buildHair(head, look);
+  const face = new THREE.Mesh(planeGeo, decalMat(faceKey(look), canvasTex(faceKey(look), FW, FW, (g) => drawFace(g, look))));
+  face.scale.set(0.27, 0.3, 1);
+  face.position.set(0, 0.16, 0.1405);
+  head.add(face);
+
+  const sleeve = k.pattern === 'sleeves' ? k.secondary : k.primary;
   const mkArm = (side: 1 | -1) => {
     const arm = joint(torso, side * 0.27, 0.48);
-    part(arm, 0.12, 0.3, 0.13, k.shirt, 0, -0.12);
+    part(arm, 0.12, 0.3, 0.13, sleeve, 0, -0.12);
+    part(arm, 0.124, 0.035, 0.134, k.secondary, 0, -0.255, 0, 0.01);
     const elbow = joint(arm, 0, -0.29);
-    part(elbow, 0.1, 0.26, 0.11, k.skin, 0, -0.12);
-    part(elbow, 0.12, 0.13, 0.12, k.hands ?? k.skin, 0, -0.29, 0, 0.04);
+    part(elbow, 0.1, 0.26, 0.11, look.skin, 0, -0.12);
+    part(elbow, look.gloves ? 0.14 : 0.12, look.gloves ? 0.15 : 0.13, look.gloves ? 0.14 : 0.12, look.gloves ?? look.skin, 0, -0.29, 0, 0.04);
     return [arm, elbow] as const;
   };
   const [armL, elbowL] = mkArm(1); // character's left is +x when facing +z
@@ -122,15 +403,19 @@ export function buildCharacter(k: Kit): Rig {
   const mkLeg = (side: 1 | -1) => {
     const leg = joint(hips, side * 0.1, -0.04);
     part(leg, 0.18, 0.22, 0.2, k.shorts, 0, -0.09);
-    part(leg, 0.15, 0.26, 0.16, k.skin, 0, -0.33);
+    part(leg, 0.15, 0.26, 0.16, look.skin, 0, -0.33);
     const knee = joint(leg, 0, -0.47);
     part(knee, 0.13, 0.38, 0.14, k.socks, 0, -0.19);
-    part(knee, 0.13, 0.09, 0.27, k.boots, 0, -0.42, 0.05, 0.03);
+    part(knee, 0.136, 0.05, 0.146, k.sockBand, 0, -0.05, 0, 0.01);
+    part(knee, 0.13, 0.09, 0.27, look.boots.base, 0, -0.415, 0.05, 0.03);
+    part(knee, 0.136, 0.025, 0.2, look.boots.accent, side * 0.002, -0.405, 0.06, 0.008);
+    part(knee, 0.134, 0.022, 0.275, look.boots.sole, 0, -0.458, 0.05, 0.008);
     return [leg, knee] as const;
   };
   const [legL, kneeL] = mkLeg(1);
   const [legR, kneeR] = mkLeg(-1);
   flushParts();
+  root.scale.set(look.build.w, look.build.h, (1 + look.build.w) / 2);
 
   return { root, body, hips, torso, head, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR };
 }
@@ -143,11 +428,10 @@ export function resetPose(r: Rig) {
   r.hips.position.y = HIP_Y;
 }
 
-export const KITS = {
-  home: { shirt: '#ff3d6e', shorts: '#ffffff', socks: '#ff3d6e', skin: '#e0ac69', hair: '#2b1a10', boots: '#ffcc00', trim: '#ffffff' },
-  away: { shirt: '#2e7cff', shorts: '#1d1d3a', socks: '#2e7cff', skin: '#c68642', hair: '#111111', boots: '#111111', trim: '#ffcc00' },
-  keeper: { shirt: '#c6ff00', shorts: '#1d1d3a', socks: '#c6ff00', skin: '#f1c27d', hair: '#7a4b22', boots: '#ff3d6e', hands: '#ffffff', trim: '#1d1d3a' },
-} satisfies Record<string, Kit>;
-
-export const SKINS = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac', '#5c3a1e'];
-export const HAIRS = ['#111111', '#2b1a10', '#7a4b22', '#d9a441', '#3b2f2f', '#a0522d'];
+/** Free a rig's merged geometry (materials and textures are shared and cached). */
+export function disposeRig(r: Rig) {
+  r.root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && m.geometry !== planeGeo) m.geometry.dispose();
+  });
+}
