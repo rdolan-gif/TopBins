@@ -1,0 +1,238 @@
+# Football career roguelike: design doc (working title: TOP BINS)
+
+A 3D, phone-first football career game. You play one attacker's whole career, from a 16-year-old academy kid to retirement, by taking his chances in matches: open play, corners, free kicks and penalties. Every shot is pure skill: you choose the direction, the power and where you strike the ball. Off the pitch you live the life (cars, houses, partners, agents, pets) and it all feeds back into your form, fame and which clubs want you. Each career is a run: when it ends, it's over, and what you achieved unlocks better starts for the next one.
+
+Genre inspirations: mobile football career and set-piece games, with management-game humour for off-pitch life. Everything in the game is original: fictional clubs, players, kits, competitions and brands.
+
+---
+
+## 1. Pillars
+
+1. **Every strike is skill.** Aim, timing and contact decide the result. Stats make it easier, never automatic.
+2. **Success feels incredible.** Slow motion, net ripple, crowd roar, camera punch-ins and replays. Scoring in the top corner should feel like a jackpot.
+3. **One more match.** Short moments (10–20 seconds each), clear goals, streaks and rewards.
+4. **Your life shapes your career.** Off-pitch choices are light and funny, but they really move stats, status and the clubs that will sign you.
+5. **Careers are stories.** Random events, injuries, transfers and permadeath make every run different and worth retelling.
+
+---
+
+## 2. Core loop
+
+```
+Calendar day → spend energy (train / rest / social / media / events)
+            → MATCH DAY → play your 3–6 moments → match result and rating
+            → rewards (XP, money, fame, form) → transfer, contract and event cards
+            → next day ... season end → awards, contract talks, ageing
+            → retirement or career-ending event → career card → meta unlocks → new run
+```
+
+A full season is meant to be deep: it takes several sessions, with energy as the pacing mechanism. A full career is a long-term save (autosaved, one active career at a time).
+
+---
+
+## 3. Match moments (the heart of the game)
+
+### Scenario types
+
+| Type | What you do |
+|---|---|
+| **Penalty** | Beat the keeper. The keeper "reads" you more as you build a reputation. |
+| **Direct free kick** | A wall, a keeper, and a distance and angle from 18 to 35 m. Curl it, dip it, knuckle it. |
+| **Corner (taker)** | Deliver into the box; a teammate attacks it. Quality of delivery = chance of a goal or an assist. |
+| **Corner / cross (attacker)** | Time your run and header or volley: aim plus timing. |
+| **1-on-1** | Through on goal: finish low, chip, or round the keeper. |
+| **Edge of the box** | Defenders closing in: curl it, blast it, or lay it off for an assist. |
+| **Cutback / volley** | The ball arrives across you: timing window on first-time contact. |
+| **Counter-attack pass** | Choose and weight a pass into a teammate's run (assist chance). |
+
+Each match gives you 3–6 moments, depending on your role and minutes, the match situation and traits. Scenarios scale in difficulty with your league level.
+
+### Controls (one-handed, portrait)
+
+1. **Direction:** drag to aim. A short trajectory preview shows only the first few metres, so you can't fully see the curve.
+2. **Contact point:** tap a spot on a ball widget:
+   - below centre lifts the ball
+   - left or right of centre curls it
+   - above centre dips it
+   - dead centre with high power knuckles it (wobble)
+3. **Power and timing:** a meter oscillates; tap to set the power. A **sweet-spot band** in the meter gives perfect contact. Missing it adds error (spray). Shooting stats widen the band; pressure, fatigue and a weak foot shrink it.
+4. Optional **swipe gesture** for skill shots you've unlocked, like trivela, rabona and Panenka.
+
+### Ball physics
+
+A custom, deterministic simulation (not a general physics engine):
+- gravity
+- quadratic drag
+- **Magnus force** from spin (curl, dip and topspin)
+- a knuckle wobble for low-spin, high-speed shots
+- bounce and roll on the pitch
+- collisions with posts, crossbar, net, wall and keeper
+
+The same inputs always produce the same flight, so players can learn and master it.
+
+### Keeper and defenders
+
+- The keeper picks a dive from the ball's predicted path, with a reaction delay, reach and a "read" chance. Better keepers react faster.
+- The wall jumps on a timer.
+- Defenders in open play close down along simple paths; the shooting window is the time before they arrive.
+
+### Scoring and dopamine
+
+- **Result tiers:** miss → saved → post → goal → **top bins** (corner targets) → **screamer** (long range plus top bins).
+- **Feedback on a goal:**
+  - a slow-motion final 0.5 s, camera punch-in and net ripple
+  - crowd roar, a commentator line and confetti for big moments
+  - an instant replay from a second angle, skippable
+- **Style points** for curl, distance, weak foot and placement feed the match rating and a **fame** bonus.
+- **Streaks:** consecutive goals across moments or matches build a "hot streak" with a visible flame on the player and widened sweet spots.
+- **Celebrations:** unlockable, chosen before the match or picked at random.
+
+### Match result
+
+The rest of the match is simulated around your moments. Your goals and assists count for real. The team strengths and your contributions decide the final score. You get a **match rating (1–10)**, and it drives:
+- selection (start, bench or dropped)
+- manager trust
+- form
+- transfer interest
+
+---
+
+## 4. Player stats and progression
+
+- **Core stats (0–99):**
+  - Shooting: power
+  - Finishing: accuracy and sweet-spot size
+  - Curve: spin
+  - Heading
+  - Pace: open-play windows
+  - Composure: pressure penalty
+  - Weak Foot
+  - Stamina
+- **Hidden:** fitness, morale, injury proneness, ageing curve.
+- **XP from matches and training → stat points.** Training sessions are mini-drills (target practice, the wall, crossbar challenge). Scoring well in a drill gives bonus XP.
+- **Traits (roguelike build choices):** at certain levels you pick 1 of 3 random traits. For example:
+  - Rocket Left Foot
+  - Knuckleball Specialist
+  - Big Game Player
+  - Clinical (one auto-perfect sweet spot per match)
+  - Aerial Threat
+  - Dead-Ball Wizard
+  - Late Bloomer
+  - Glass Ankles (a negative trait with an upside)
+  - Fan Favourite
+  
+  Some traits combine into **synergies**.
+- **Skill shots, unlocked:** chip, trivela, rabona, Panenka, scissor kick, bicycle kick.
+
+---
+
+## 5. Career structure
+
+- **Start:** age 16 at an academy (the club depends on your background).
+- **Calendar:** league fixtures, a domestic cup, a continental cup (if qualified), international breaks and pre-season.
+- **Energy:** each day has energy for training, rest, social and media actions. You need rest to avoid fatigue and injury.
+- **Contracts and transfers:** an agent brings offers, and clubs' interest depends on your rating, fame, form, status and lifestyle reputation. You can do loan moves, demand a transfer and negotiate wages.
+- **National team:** call-ups based on form and fame; a world tournament every 4 in-game years.
+- **Ageing:** peak at 26–30, then decline; you can choose to retire, or be forced to.
+- **Career-ending events (permadeath):**
+  - a serious injury (with risky comeback choices)
+  - released with no offers
+  - a scandal
+  - retirement
+
+---
+
+## 6. Off-pitch life (light, funny and mechanical)
+
+| System | Examples | Effects |
+|---|---|---|
+| **Money** | Wages, bonuses, sponsorships, boot deals | Buys everything below |
+| **Cars** | From a hatchback to a hypercar | Status. Some (the gaudy ones) raise fame but annoy the manager. |
+| **Houses** | Flat-share → semi → mansion → island villa | Rest quality (energy recovery), status |
+| **Partners** | Dating events, relationship meter | Morale; high-profile partners raise fame and tabloid risk |
+| **Social events** | Charity gala, nightclub, golf day, game launch | Fame, morale, risk events |
+| **Agent** | Hire or fire them; from shark to loyal | Quality of transfer offers, wage cut, scandals |
+| **Pets** | Dog, cat, parrot, tortoise, etc. | Perks: one free set-piece retry a match, an extra training session a week, a morale boost |
+| **Media** | Interviews, social posts | Fame versus manager trust trade-offs |
+
+**Status (fame and reputation)** opens doors: big clubs need a minimum status, and some sponsors need a clean reputation. Lifestyle meters feed back into fitness and morale.
+
+**Event cards** appear between matches, with clear choices and some hidden consequences. They're written to be funny. For example:
+- a dodgy boot deal
+- a teammate feud
+- a kebab before a derby
+- a reality TV invite
+- a viral free-kick challenge
+
+---
+
+## 7. Roguelike meta
+
+- **One run = one career.** Permadeath; autosave only (no save-scumming).
+- **Career card at the end:** apps, goals, trophies, caps, peak overall, best goal, and how it ended. It can be shared as an image.
+- **Legacy points → unlocks:**
+  - starting backgrounds: academy graduate, street footballer, late bloomer, wonderkid, non-league journeyman
+  - starting traits, pets, celebrations and cosmetic items
+  - harder starts with legacy multipliers
+- **Hall of Fame** of past careers.
+- **"Next generation" start:** play as the child of a previous career, who inherits a small stat and fame bonus.
+
+---
+
+## 8. World
+
+- **Real countries, invented clubs:** about 8 leagues (England, Spain, Italy, Germany, France, the Netherlands, Portugal, plus a "rest of the world" league), 2 divisions in England.
+- **Fully original club names, crests and kits,** generated from parts (crest shapes, stripes, sashes and hoops, colour pairs). No lookalike names of real clubs.
+- **Fictional competitions:** a domestic cup, a continental cup, a world tournament.
+- **Generated players and managers:** names from per-country name lists, with generated faces and appearance.
+
+---
+
+## 9. Art direction
+
+**Stylised semi-realistic characters:** a cross between chunky blocky avatars and semi-realistic sports-game players.
+- **Proportions:** slightly enlarged head and hands, solid blocky torso and limbs with bevelled edges, but realistic poses and animation.
+- **Faces:** simple geometry with painted textures (eyes, brows, beard, skin tone) and plenty of variation; hair as stylised chunky meshes.
+- **Kits:** generated textures (stripes, hoops, sashes, sleeves, numbers).
+- **Stadiums:** three tiers, from park to lower-league ground to big stadium, with cheap crowds (instanced billboards or cards with animated cheering).
+- **Look:** bright, punchy colours with soft lighting and slight toon shading. It must run smoothly on mid-range phones.
+- **Screens:** UI and off-pitch screens are 2D, in a bold, comic, sticker style. They can reuse the PackDraft design language.
+
+---
+
+## 10. Tech
+
+- **Stack:** Vite + React + TypeScript; **Three.js via React Three Fiber** (plus drei) for 3D; Zustand for game state; plain TS modules for simulation (physics, match sim, career sim) with no React dependency.
+- **Target:** phone browser in portrait first, holding 60 fps on mid-range phones. Low poly counts, baked or simple lighting, instanced crowds and a capped device pixel ratio. Deploy to GitHub Pages.
+- **Characters, phase 1:** built procedurally in code from bevelled boxes and simple shapes, so there's no asset pipeline yet. Joints are driven by code-defined animations (run-up, strike, celebrate, keeper dive).
+- **Characters, phase 2:** Blender-made rigged glTF models and animation clips, for polish once the gameplay is proven.
+- **Saves:** localStorage/IndexedDB with versioned saves; one active career plus meta progress.
+- **Testing:**
+  - unit tests for ball physics determinism and for the match and career sims
+  - Playwright phone-sized smoke runs
+
+---
+
+## 11. Build plan (milestones)
+
+1. **Free-kick prototype:**
+   - one stadium, ball physics (Magnus, drag, bounce), goal and net
+   - the aim, contact and power controls
+   - a keeper with a dive, and a wall
+   - goal detection, the slow-motion goal moment and a replay
+   - *Must feel great before anything else is built.*
+2. **All scenario types:** penalty, corner (taking and heading), 1-on-1, edge of the box, cutback volley, pass-to-assist. Difficulty scaling.
+3. **Player and match:** procedural characters with animations, kits, the match flow (3–6 moments plus a simulated result), match rating, celebrations.
+4. **Career loop:** calendar, energy, training drills, XP and stats, traits, selection, contracts and transfers, ageing, season end.
+5. **World:** leagues, generated clubs and players, table and fixtures, cups, the national team.
+6. **Off-pitch life:** money, shop (cars, houses, pets), partners, social events, agent, media, event cards.
+7. **Roguelike meta:** career end, career card, legacy unlocks, Hall of Fame, next-generation starts.
+8. **Polish:** audio (crowd, commentary lines), juice pass, Blender models, performance pass, onboarding.
+
+---
+
+## 12. Open questions
+
+- **Final name.** Shortlist: *Top Bins*, *Screamer*, *Wonderkid*, *Boot Money*, *Curler*, *Hot Streak*.
+- **Monetisation:** none for now (a free web game). Revisit later.
+- **Which foot:** the player picks a strong foot at the start.
