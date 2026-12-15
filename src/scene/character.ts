@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Look, Pattern } from '../game/look';
-import { bodyData, BodyKind, BONES, FACE_RECT, hairGeometry } from './body';
+import { BODY_SPECS, bodyData, BodyKind, BoneName, BONES, FACE_RECT, hairGeometry, kitData, PARENT } from './body';
 import { softGradient } from './textures';
 
 // A footballer as ONE smooth skinned mesh (vinyl-toy style), plus a painted face and
@@ -8,23 +8,35 @@ import { softGradient } from './textures';
 // Joint names and rest conventions match the old box rig, so all animation code carries over:
 // rotation 0 = standing straight, arms hanging; legs/arms +x rotation swings backwards.
 
+export type Layer = 'skeleton' | 'body' | 'kit';
+
 export interface Rig {
   root: THREE.Group;
-  body: THREE.Object3D;
+  bones: Record<BoneName, THREE.Bone>;
+  // Animation aliases (names kept from the first rig).
+  body: THREE.Object3D; // spine
   hips: THREE.Object3D;
-  torso: THREE.Object3D;
+  torso: THREE.Object3D; // spine: leans pivot at the waist
+  chest: THREE.Object3D;
+  neck: THREE.Object3D;
   head: THREE.Object3D;
   armL: THREE.Object3D;
   armR: THREE.Object3D;
   elbowL: THREE.Object3D;
   elbowR: THREE.Object3D;
+  wristL: THREE.Object3D;
+  wristR: THREE.Object3D;
   legL: THREE.Object3D;
   legR: THREE.Object3D;
   kneeL: THREE.Object3D;
   kneeR: THREE.Object3D;
+  ankleL: THREE.Object3D;
+  ankleR: THREE.Object3D;
   hipY: number;
-  meshes: THREE.Mesh[];
+  layers: { body: THREE.Mesh; bodyUnder: THREE.Mesh; kit: THREE.Mesh[]; skinDetail: THREE.Mesh[] };
+  skeleton: THREE.Skeleton;
   materials: THREE.Material[]; // per-character (disposed with the rig)
+  view?: { group: THREE.Group; update: () => void; ghost: THREE.Mesh };
 }
 
 const INK = '#1b1b2a';
@@ -222,87 +234,97 @@ function hairMat(color: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Kit shader: colours the single body mesh by region (skin, shirt + pattern, shorts,
-// socks, boots), computed per pixel from the bind-pose position so edges stay crisp.
+// Materials: skin (with a plain base layer) and kit (one material for every garment).
 
 const PATTERN_ID: Record<Pattern, number> = { plain: 0, stripes: 1, hoops: 2, halves: 3, sash: 4, sleeves: 5, band: 6 };
 
-function kitMaterial(look: Look, kind: BodyKind) {
-  const { spec, joints: j } = bodyData(kind);
-  const k = look.kit;
-  const col = (c: string) => new THREE.Color(c);
-  const u = {
-    uSkin: { value: col(look.skin) },
-    uShirt: { value: col(k.primary) },
-    uSecond: { value: col(k.secondary) },
-    uShorts: { value: col(k.shorts) },
-    uSocks: { value: col(k.socks) },
-    uSockBand: { value: col(k.sockBand) },
-    uBoot: { value: col(look.boots.base) },
-    uAccent: { value: col(look.boots.accent) },
-    uSole: { value: col(look.boots.sole) },
-    uHands: { value: col(look.gloves ?? look.skin) },
-    uPattern: { value: PATTERN_ID[k.pattern] },
-    // collarTop, waist (shirt/shorts), shorts hem, sock top
-    uY: { value: new THREE.Vector4(j.shoulderY + 0.06, spec.legLen + 0.1, spec.legLen - 0.15, j.knee[1] - 0.06) },
-    // shoulder x, shoulder y, sleeve length, hand start
-    uArm: { value: new THREE.Vector4(j.shoulder[0], j.shoulder[1], 0.115, spec.armLen[0] + spec.armLen[1] + 0.005) },
-    uArmDir: { value: new THREE.Vector2(j.armDir[0], j.armDir[1]) },
-    // boot top, sole height, foot centre x, chest centre y
-    uFoot: { value: new THREE.Vector4(0.105, 0.016, j.footX, j.shoulderY - spec.chest[1] * 0.62) },
-  };
+function shaderMaterial(uniforms: Record<string, { value: unknown }>, body: string, key: string) {
   const m = new THREE.MeshToonMaterial({ gradientMap: softGradient() });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u);
+    Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float fam;\nflat varying float vFam;\nvarying vec3 vRest;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFam = fam;\nvRest = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-flat varying float vFam;
-varying vec3 vRest;
-uniform vec3 uSkin, uShirt, uSecond, uShorts, uSocks, uSockBand, uBoot, uAccent, uSole, uHands;
+      .replace('#include <common>', `#include <common>\nflat varying float vFam;\nvarying vec3 vRest;\n${body}`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = paint(vRest, vFam);');
+  };
+  m.customProgramCacheKey = () => key;
+  return m;
+}
+
+function skinMaterial(look: Look, kind: BodyKind) {
+  const s = BODY_SPECS[kind];
+  return shaderMaterial(
+    { uSkin: { value: new THREE.Color(look.skin) }, uBase: { value: new THREE.Color('#2b2f45') }, uLy: { value: s.legLen } },
+    `uniform vec3 uSkin, uBase; uniform float uLy;
+vec3 paint(vec3 p, float fam) {
+  // Plain base-layer shorts so the body layer reads as a sculptor's blank.
+  if (fam > 0.5 && fam < 1.5) return uSkin;
+  if (p.y < uLy + 0.085 && p.y > uLy - 0.13 && abs(p.x) < 0.22) return uBase;
+  return uSkin;
+}`,
+    'skin-v1',
+  );
+}
+
+function kitMaterial(look: Look, kind: BodyKind, longSleeves: boolean) {
+  const s = BODY_SPECS[kind];
+  const sk = bodyData(kind).skel;
+  const k = look.kit;
+  const col = (c: string) => new THREE.Color(c);
+  const sleeveLen = longSleeves ? s.upperArm + s.foreArm - 0.02 : 0.135;
+  const neckR = 0.04 + 0.012 * s.muscle + 0.016;
+  return shaderMaterial(
+    {
+      uShirt: { value: col(k.primary) },
+      uSecond: { value: col(k.secondary) },
+      uShorts: { value: col(k.shorts) },
+      uSocks: { value: col(k.socks) },
+      uSockBand: { value: col(k.sockBand) },
+      uBoot: { value: col(look.boots.base) },
+      uAccent: { value: col(look.boots.accent) },
+      uSole: { value: col(look.boots.sole) },
+      uGlove: { value: col(look.gloves ?? '#ffffff') },
+      uPattern: { value: PATTERN_ID[k.pattern] },
+      uArm: { value: new THREE.Vector4(s.shoulderHalf, s.shoulderY, sleeveLen, neckR) },
+      uArmDir: { value: new THREE.Vector2(sk.armDir[0], sk.armDir[1]) },
+      // leg length, sock top, foot centre x, chest centre y
+      uBody: { value: new THREE.Vector4(s.legLen, s.kneeH - 0.035, sk.footX, s.shoulderY - 0.14) },
+    },
+    `uniform vec3 uShirt, uSecond, uShorts, uSocks, uSockBand, uBoot, uAccent, uSole, uGlove;
 uniform int uPattern;
-uniform vec4 uY, uArm, uFoot;
+uniform vec4 uArm, uBody;
 uniform vec2 uArmDir;
 vec3 shirtAt(vec3 p) {
   bool s = false;
   if (uPattern == 1) s = fract((p.x + 1.0) / 0.085) < 0.5;
-  else if (uPattern == 2) s = fract((p.y - uY.y) / 0.09) < 0.5;
+  else if (uPattern == 2) s = fract((p.y - uBody.x) / 0.09) < 0.5;
   else if (uPattern == 3) s = p.x > 0.0;
-  else if (uPattern == 4) s = abs(p.x + (p.y - uFoot.w) * 0.85) < 0.04;
-  else if (uPattern == 6) s = abs(p.y - uFoot.w - 0.02) < 0.035;
+  else if (uPattern == 4) s = abs(p.x + (p.y - uBody.w) * 0.85) < 0.04;
+  else if (uPattern == 6) s = abs(p.y - uBody.w - 0.02) < 0.035;
   return s ? uSecond : uShirt;
 }
-vec3 kitColor(vec3 p, float fam) {
+vec3 paint(vec3 p, float fam) {
   if (fam < 0.5) {
-    if (p.y > uY.x) return uSkin;
-    if (p.y > uY.x - 0.022) return uSecond;
-    if (p.y > uY.y) return shirtAt(p);
-    return uShorts;
-  } else if (fam < 1.5) {
-    vec2 rel = vec2(abs(p.x) - uArm.x, p.y - uArm.y);
-    float t = dot(rel, uArmDir);
-    if (t < uArm.z - 0.02) return uPattern == 5 ? uSecond : shirtAt(p);
-    if (t < uArm.z) return uSecond;
-    if (t > uArm.w) return uHands;
-    return uSkin;
+    float t = dot(vec2(abs(p.x) - uArm.x, p.y - uArm.y), uArmDir);
+    bool onArm = abs(p.x) > uArm.x - 0.03;
+    if (onArm && t > uArm.z - 0.025) return uSecond;               // cuffs
+    if (p.y > uArm.y - 0.09 && length(p.xz + vec2(0.0, 0.008)) < uArm.w + 0.022) return uSecond; // collar
+    if (onArm && t > 0.02 && uPattern == 5) return uSecond;        // contrast sleeves
+    return shirtAt(p);
   }
-  if (p.y > uY.z) return uShorts;
-  if (p.y > uY.w) return uSkin;
-  if (p.y > uY.w - 0.035) return uSockBand;
-  if (p.y > uFoot.x) return uSocks;
-  if (p.y < uFoot.y) return uSole;
-  if (abs(p.x) > uFoot.z + 0.028 && p.y > 0.03 && p.y < 0.055) return uAccent;
-  return uBoot;
+  if (fam < 1.5) return uShorts;
+  if (fam < 2.5) return p.y > uBody.y - 0.035 ? uSockBand : uSocks;
+  if (fam < 3.5) {
+    if (p.y < 0.016) return uSole;
+    if (abs(p.x) > uBody.z + 0.03 && p.y > 0.035 && p.y < 0.062) return uAccent;
+    return uBoot;
+  }
+  return uGlove;
 }`,
-      )
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = kitColor(vRest, vFam);');
-  };
-  m.customProgramCacheKey = () => 'kit-v2';
-  return m;
+    'kit-v3',
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -310,81 +332,176 @@ vec3 kitColor(vec3 p, float fam) {
 export function buildCharacter(look: Look): Rig {
   const kind = look.body;
   const data = bodyData(kind);
-  const { spec, joints: j } = data;
+  const sk = data.skel;
+  const spec = sk.spec;
+  const longSleeves = !!look.gloves; // keepers wear long sleeves and gloves
+  const kd = kitData(kind, { longSleeves, gloves: !!look.gloves });
   const root = new THREE.Group();
 
-  // Skeleton, positioned in bind pose (arms out along the A-pose).
-  const bones = new Map<string, THREE.Bone>();
-  const mk = (name: (typeof BONES)[number], parent: THREE.Object3D, x: number, y: number, z = 0) => {
+  // 1. Skeleton, in the bind pose. Arm bones carry the A-pose angle so their
+  //    children sit along local -y, and rotation 0 later hangs the arms down.
+  const bones = {} as Record<BoneName, THREE.Bone>;
+  const world = sk.pos;
+  for (const name of BONES) {
     const b = new THREE.Bone();
     b.name = name;
-    b.position.set(x, y, z);
-    parent.add(b);
-    bones.set(name, b);
-    return b;
-  };
-  const rootBone = mk('root', root, 0, 0);
-  const hips = mk('hips', rootBone, 0, spec.legLen);
-  const body = mk('body', hips, 0, 0);
-  const torso = mk('torso', body, 0, 0.02);
-  const head = mk('head', torso, 0, j.neckTop - spec.legLen - 0.02);
-  const sy = j.shoulder[1] - spec.legLen - 0.02;
-  const armL = mk('armL', torso, j.shoulder[0], sy);
-  const elbowL = mk('elbowL', armL, 0, -spec.armLen[0]);
-  const armR = mk('armR', torso, -j.shoulder[0], sy);
-  const elbowR = mk('elbowR', armR, 0, -spec.armLen[0]);
-  const legL = mk('legL', hips, j.hip[0], 0);
-  const kneeL = mk('kneeL', legL, j.knee[0] - j.hip[0], j.knee[1] - spec.legLen);
-  const legR = mk('legR', hips, -j.hip[0], 0);
-  const kneeR = mk('kneeR', legR, -(j.knee[0] - j.hip[0]), j.knee[1] - spec.legLen);
-  armL.rotation.z = spec.armAngle;
-  armR.rotation.z = -spec.armAngle;
+    bones[name] = b;
+    const parent = PARENT[name];
+    (parent ? bones[parent] : root).add(b);
+    const w = world[name];
+    if (!parent) b.position.set(w[0], w[1], w[2]);
+    else if (name.startsWith('elbow')) b.position.set(0, -spec.upperArm, 0);
+    else if (name.startsWith('wrist')) b.position.set(0, -spec.foreArm, 0);
+    else {
+      const pw = world[parent];
+      b.position.set(w[0] - pw[0], w[1] - pw[1], w[2] - pw[2]);
+    }
+  }
+  bones.armL.rotation.z = spec.armAngle;
+  bones.armR.rotation.z = -spec.armAngle;
   root.updateMatrixWorld(true);
-  const skeleton = new THREE.Skeleton(BONES.map((n) => bones.get(n)!));
+  const skeleton = new THREE.Skeleton(BONES.map((n) => bones[n]));
 
-  const materials: THREE.Material[] = [];
-  const meshes: THREE.Mesh[] = [];
   const skinned = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
     const m = new THREE.SkinnedMesh(geo, mat);
     m.frustumCulled = false;
     root.add(m);
     m.bind(skeleton);
-    meshes.push(m);
     return m;
   };
-  const kit = kitMaterial(look, kind);
-  materials.push(kit);
-  skinned(data.geometry, kit);
-  skinned(data.face, decalMat(faceKey(look), canvasTex(faceKey(look), FW, FH, (g) => drawFace(g, look))));
-  const k = look.kit;
-  skinned(data.back, decalMat(`n|${k.number}|${k.numberColor}|${k.primary}`, numberTex(k.number, k.numberColor, k.primary)));
 
-  // Hair and beard ride rigidly on the head bone.
+  // 2. Body: skin over muscles. The full body shows in the Body layer; with the kit on,
+  //    only the skin that isn't covered is drawn.
+  const skinMat = skinMaterial(look, kind);
+  const bodyFull = skinned(data.body, skinMat);
+  const bodyUnder = skinned(kd.bodyUnder, skinMat);
+  const face = skinned(data.face, decalMat(faceKey(look), canvasTex(faceKey(look), FW, FH, (g) => drawFace(g, look))));
+  const skinDetail: THREE.Mesh[] = [face];
   for (const style of [look.hair.style, look.face.facial === 'beard' ? 'beard' : null] as const) {
     if (!style) continue;
     const g = hairGeometry(kind, style);
     if (!g) continue;
     const m = new THREE.Mesh(g, hairMat(look.hair.color));
-    head.add(m);
-    meshes.push(m);
+    bones.head.add(m);
+    skinDetail.push(m);
   }
 
+  // 3. Kit: garments over the body, plus the shirt number.
+  const kitMat = kitMaterial(look, kind, longSleeves);
+  const kit = skinned(kd.kit, kitMat);
+  const k = look.kit;
+  const num = skinned(kd.back, decalMat(`n|${k.number}|${k.numberColor}|${k.primary}`, numberTex(k.number, k.numberColor, k.primary)));
+
   // Back to the neutral animation pose: arms hanging.
-  armL.rotation.z = 0;
-  armR.rotation.z = 0;
+  bones.armL.rotation.z = 0;
+  bones.armR.rotation.z = 0;
   root.scale.set(look.build.w, look.build.h, (1 + look.build.w) / 2);
-  return { root, body, hips, torso, head, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR, hipY: spec.legLen, meshes, materials };
+
+  const rig: Rig = {
+    root,
+    bones,
+    body: bones.spine,
+    hips: bones.hips,
+    torso: bones.spine,
+    chest: bones.chest,
+    neck: bones.neck,
+    head: bones.head,
+    armL: bones.armL,
+    armR: bones.armR,
+    elbowL: bones.elbowL,
+    elbowR: bones.elbowR,
+    wristL: bones.wristL,
+    wristR: bones.wristR,
+    legL: bones.legL,
+    legR: bones.legR,
+    kneeL: bones.kneeL,
+    kneeR: bones.kneeR,
+    ankleL: bones.ankleL,
+    ankleR: bones.ankleR,
+    hipY: spec.legLen,
+    layers: { body: bodyFull, bodyUnder, kit: [kit, num], skinDetail },
+    skeleton,
+    materials: [skinMat, kitMat],
+  };
+  setLayer(rig, 'kit');
+  return rig;
+}
+
+/** Show one construction layer: the bare skeleton, the body (muscles + skin), or the full kit. */
+export function setLayer(r: Rig, layer: Layer) {
+  const L = r.layers;
+  L.body.visible = layer === 'body';
+  L.bodyUnder.visible = layer === 'kit';
+  L.kit.forEach((m) => (m.visible = layer === 'kit'));
+  L.skinDetail.forEach((m) => (m.visible = layer !== 'skeleton'));
+  if (layer === 'skeleton' && !r.view) r.view = skeletonView(r);
+  if (r.view) {
+    r.view.group.visible = layer === 'skeleton';
+    r.view.ghost.visible = layer === 'skeleton';
+  }
+}
+
+const JOINT_GEO = new THREE.SphereGeometry(1, 12, 8);
+const STICK_GEO = new THREE.CylinderGeometry(0.5, 1, 1, 6).translate(0, 0.5, 0);
+const JOINT_MAT = new THREE.MeshBasicMaterial({ color: '#ffcc00', depthTest: false });
+const STICK_MAT = new THREE.MeshBasicMaterial({ color: '#ffffff', depthTest: false });
+const GHOST_MAT = new THREE.MeshBasicMaterial({ color: '#9fb4ff', transparent: true, opacity: 0.16, depthWrite: false });
+
+/** Classic rig view: a joint ball per bone and a tapered stick to each child. */
+function skeletonView(r: Rig) {
+  const group = new THREE.Group();
+  group.renderOrder = 10;
+  const items: { a: THREE.Bone; b: THREE.Bone; stick: THREE.Mesh }[] = [];
+  const joints: { b: THREE.Bone; m: THREE.Mesh }[] = [];
+  for (const name of BONES) {
+    if (name === 'root') continue;
+    const b = r.bones[name];
+    const m = new THREE.Mesh(JOINT_GEO, JOINT_MAT);
+    m.scale.setScalar(name === 'head' || name === 'hips' ? 0.03 : 0.02);
+    m.renderOrder = 11;
+    group.add(m);
+    joints.push({ b, m });
+    const p = PARENT[name];
+    if (p && p !== 'root') {
+      const stick = new THREE.Mesh(STICK_GEO, STICK_MAT);
+      stick.renderOrder = 10;
+      group.add(stick);
+      items.push({ a: r.bones[p], b, stick });
+    }
+  }
+  r.root.add(group);
+  const ghost = new THREE.SkinnedMesh(r.layers.body.geometry, GHOST_MAT);
+  ghost.frustumCulled = false;
+  r.root.add(ghost);
+  ghost.bind(r.skeleton, (r.layers.body as THREE.SkinnedMesh).bindMatrix);
+  const va = new THREE.Vector3();
+  const vb = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  const update = () => {
+    r.root.updateMatrixWorld(true);
+    for (const j of joints) r.root.worldToLocal(j.b.getWorldPosition(j.m.position));
+    for (const it of items) {
+      r.root.worldToLocal(it.a.getWorldPosition(va));
+      r.root.worldToLocal(it.b.getWorldPosition(vb));
+      it.stick.position.copy(va);
+      const d = vb.sub(va);
+      const len = d.length();
+      it.stick.quaternion.setFromUnitVectors(up, d.normalize());
+      it.stick.scale.set(0.014, len, 0.014);
+    }
+  };
+  return { group, update, ghost };
 }
 
 /** Reset all joint rotations. */
 export function resetPose(r: Rig) {
-  for (const jn of [r.body, r.hips, r.torso, r.head, r.armL, r.armR, r.elbowL, r.elbowR, r.legL, r.legR, r.kneeL, r.kneeR]) {
-    jn.rotation.set(0, 0, 0);
-  }
+  for (const name of BONES) if (name !== 'root') r.bones[name].rotation.set(0, 0, 0);
   r.hips.position.y = r.hipY;
 }
 
 /** Free per-character resources (shared geometry, textures and decal materials are cached). */
 export function disposeRig(r: Rig) {
   r.materials.forEach((m) => m.dispose());
+  r.skeleton.dispose();
+  r.view?.group.removeFromParent();
 }

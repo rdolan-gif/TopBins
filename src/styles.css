@@ -601,3 +601,33 @@ body,
   font-weight: 800;
   margin-top: 14px;
 }
+
+.layer-switch {
+  pointer-events: auto;
+  margin-top: auto;
+  margin-bottom: 10px;
+  display: flex;
+  background: rgba(29, 29, 58, 0.85);
+  border: 3px solid white;
+  border-radius: 16px;
+  padding: 4px;
+  gap: 4px;
+}
+.layer-switch button {
+  flex: 1;
+  min-height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: white;
+  font-family: var(--ui);
+  font-weight: 800;
+  font-size: 14px;
+}
+.layer-switch button.on {
+  background: var(--yellow);
+  color: var(--navy);
+}
+.layer-switch + .lineup-buttons {
+  margin-top: 0;
+}

@@ -211,6 +211,9 @@ function poseRun(r: Rig, u: number, kickPhase: number) {
   r.kneeL.rotation.x = L(l.knee, WIND.kneeL, k);
   r.legR.rotation.x = L(rr.thigh, WIND.thighR, k);
   r.kneeR.rotation.x = L(rr.knee, WIND.kneeR, k);
+  // Toe-off as each foot leaves the ground; the kicking foot points its toe for the strike.
+  r.ankleL.rotation.x = L(0.45 * Math.max(0, Math.sin(ph)), -0.1, k);
+  r.ankleR.rotation.x = L(0.45 * Math.max(0, Math.sin(ph + Math.PI)), 0.6, k);
   // Hips and shoulders twist against each other; the head stays steady.
   r.hips.rotation.y = L(Math.sin(ph) * 0.16, WIND.hipsY, k);
   r.torso.rotation.y = L(-Math.sin(ph) * 0.22, WIND.torsoY, k);
@@ -235,6 +238,8 @@ function poseStrike(r: Rig, ft: number) {
   r.kneeR.rotation.x = L(L(WIND.kneeR, 0.08, snap), 0.08, back);
   r.legL.rotation.x = L(WIND.thighL, 0, back);
   r.kneeL.rotation.x = L(L(WIND.kneeL, 0.2, a), 0.06, back);
+  r.ankleR.rotation.x = L(0.6, 0, back);
+  r.ankleL.rotation.x = L(L(-0.1, 0.35, a), 0, back); // up on the toes of the standing foot
   r.hips.rotation.y = L(L(WIND.hipsY, 0.45, a), 0, back);
   r.torso.rotation.y = L(L(WIND.torsoY, -0.35, a), 0, back);
   r.torso.rotation.x = L(L(WIND.torsoX, 0.1, a), 0.04, back);

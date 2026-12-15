@@ -46,9 +46,57 @@ export function sphere(c: Vec3, r: number): SDF {
 
 /** Polynomial smooth minimum: blends two surfaces within distance k. */
 export function smin(a: number, b: number, k: number) {
-  if (k <= 0) return Math.min(a, b);
+  if (k <= 0 || a === Infinity) return Math.min(a, b);
   const h = Math.max(k - Math.abs(a - b), 0) / k;
   return Math.min(a, b) - h * h * k * 0.25;
+}
+
+// ---------------------------------------------------------------------------
+// Bounded shapes: primitives that carry an axis-aligned box, so a union can skip
+// anything too far away to matter (big speed-up with dozens of muscles).
+
+export interface Shape {
+  f: SDF;
+  lo: Vec3;
+  hi: Vec3;
+  k: number; // blend radius into the union
+}
+
+export const bEllipsoid = (c: Vec3, r: Vec3, k = 0): Shape => ({
+  f: ellipsoid(c, r),
+  lo: [c[0] - r[0], c[1] - r[1], c[2] - r[2]],
+  hi: [c[0] + r[0], c[1] + r[1], c[2] + r[2]],
+  k,
+});
+export const bSphere = (c: Vec3, r: number, k = 0): Shape => bEllipsoid(c, [r, r, r], k);
+export const bCone = (a: Vec3, b: Vec3, ra: number, rb: number, k = 0): Shape => {
+  const m = Math.max(ra, rb);
+  return {
+    f: roundCone(a, b, ra, rb),
+    lo: [Math.min(a[0], b[0]) - m, Math.min(a[1], b[1]) - m, Math.min(a[2], b[2]) - m],
+    hi: [Math.max(a[0], b[0]) + m, Math.max(a[1], b[1]) + m, Math.max(a[2], b[2]) + m],
+    k,
+  };
+};
+
+function boxDist(x: number, y: number, z: number, lo: Vec3, hi: Vec3) {
+  const dx = Math.max(lo[0] - x, 0, x - hi[0]);
+  const dy = Math.max(lo[1] - y, 0, y - hi[1]);
+  const dz = Math.max(lo[2] - z, 0, z - hi[2]);
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+/** Smooth union of shapes; shapes whose box is further than (current + k) can't change the result. */
+export function blend(shapes: Shape[], kScale = 1): SDF {
+  return (x, y, z) => {
+    let d = Infinity;
+    for (const s of shapes) {
+      const k = s.k * kScale;
+      if (boxDist(x, y, z, s.lo, s.hi) > d + k) continue;
+      d = smin(d, s.f(x, y, z), k);
+    }
+    return d;
+  };
 }
 
 // ---------------------------------------------------------------------------

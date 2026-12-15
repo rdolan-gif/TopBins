@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { HERO_LOOK, Look, randomLook, TEAM_KITS } from '../game/look';
-import { buildCharacter, disposeRig, resetPose } from './character';
+import { buildCharacter, disposeRig, Layer, resetPose, setLayer } from './character';
 import { toon } from './textures';
 
 // Character review page (#lineup): a squad photo of generated looks.
@@ -18,7 +18,7 @@ const SLOTS: [number, number, number][] = [
   [0.8, 0, 0.4],
 ];
 
-function Squad({ seed, turn }: { seed: number; turn: number }) {
+function Squad({ seed, turn, layer }: { seed: number; turn: number; layer: Layer }) {
   const rigs = useMemo(() => {
     const kits = [TEAM_KITS.home, TEAM_KITS.away];
     const looks: Look[] = SLOTS.map((_, i) =>
@@ -27,6 +27,7 @@ function Squad({ seed, turn }: { seed: number; turn: number }) {
     return looks.map((l) => buildCharacter(l));
   }, [seed]);
   useEffect(() => () => rigs.forEach(disposeRig), [rigs]);
+  useEffect(() => rigs.forEach((r) => setLayer(r, layer)), [rigs, layer]);
   const yaw = useRef(0);
   useFrame(({ clock }, dt) => {
     yaw.current += (turn * (Math.PI / 2) - yaw.current) * Math.min(1, dt * 5);
@@ -44,6 +45,7 @@ function Squad({ seed, turn }: { seed: number; turn: number }) {
         r.armL.rotation.z = 0.5;
         r.armR.rotation.z = -0.5;
       }
+      r.view?.update();
     });
   });
   return (
@@ -61,8 +63,8 @@ function Cam({ close }: { close: boolean }) {
   const look = useRef(new THREE.Vector3(0, 1.2, 0));
   useFrame((_, dt) => {
     const a = Math.min(1, dt * 4);
-    const pos = close ? new THREE.Vector3(0.45, 1.15, 3.6) : new THREE.Vector3(0, 1.55, 8.6);
-    const tgt = close ? new THREE.Vector3(0, 0.82, 0.4) : new THREE.Vector3(0, 1.2, 0);
+    const pos = close ? new THREE.Vector3(0.45, 1.0, 4.3) : new THREE.Vector3(0, 1.55, 8.6);
+    const tgt = close ? new THREE.Vector3(0, 0.78, 0.4) : new THREE.Vector3(0, 1.2, 0);
     camera.position.lerp(pos, a);
     look.current.lerp(tgt, a);
     camera.lookAt(look.current);
@@ -113,6 +115,7 @@ export function Lineup() {
   const [seed, setSeed] = useState(1);
   const [turn, setTurn] = useState(0);
   const [close, setClose] = useState(false);
+  const [layer, setLayerState] = useState<Layer>('kit');
   return (
     <div className="app">
       <div className="stage">
@@ -121,12 +124,19 @@ export function Lineup() {
           <hemisphereLight args={['#ffffff', '#3d8a3a', 1.4]} />
           <directionalLight position={[3, 6, 5]} intensity={2} />
           <Room />
-          <Squad seed={seed} turn={turn} />
+          <Squad seed={seed} turn={turn} layer={layer} />
           <Cam close={close} />
         </Canvas>
         <div className="lineup-ui">
           <div className="lineup-title">Squad lineup</div>
           <div className="lineup-sub">Look #{seed}{seed === 1 ? ' · your player is front centre' : ''}</div>
+          <div className="layer-switch" role="radiogroup" aria-label="Construction layer">
+            {(['skeleton', 'body', 'kit'] as Layer[]).map((l) => (
+              <button key={l} role="radio" aria-checked={layer === l} className={layer === l ? 'on' : ''} onClick={() => setLayerState(l)}>
+                {l === 'skeleton' ? '1 · Skeleton' : l === 'body' ? '2 · Body' : '3 · Kit'}
+              </button>
+            ))}
+          </div>
           <div className="lineup-buttons">
             <button className="btn ghost" onClick={() => setClose((c) => !c)}>
               {close ? 'Squad' : 'Close-up'}

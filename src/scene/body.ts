@@ -1,194 +1,499 @@
 import * as THREE from 'three';
 import type { BodyKind, HairStyle } from '../game/look';
-import { ellipsoid, roundCone, SDF, smin, sphere, surfaceNets, Vec3 } from './sdf';
-
-// One smooth, single-piece vinyl-toy footballer, generated from blended shapes.
-// The rest pose has the arms angled out (an A-pose) so they don't fuse with the torso;
-// bone rotation 0 hangs them down, matching the animation code's conventions.
+import { bCone, bEllipsoid, blend, bSphere, ellipsoid, roundCone, SDF, Shape, smin, sphere, surfaceNets, Vec3 } from './sdf';
 
 export type { BodyKind };
 
+// A footballer built the way an artist would, in three layers:
+//   1. SKELETON: a 22-joint rig placed from human proportions.
+//   2. BODY: muscles attached to the bones, wrapped in one smooth skin.
+//   3. KIT: real garments (shirt, shorts, socks, boots, gloves) made over the body.
+// The bind pose is an A-pose (arms angled out so they don't fuse with the torso);
+// arm-bone rotation 0 hangs the arms down, matching the animation conventions.
+
+// ---------------------------------------------------------------------------
+// 1. Skeleton
+
+export const BONES = [
+  'root',
+  'hips',
+  'spine',
+  'chest',
+  'neck',
+  'head',
+  'clavL',
+  'armL',
+  'elbowL',
+  'wristL',
+  'clavR',
+  'armR',
+  'elbowR',
+  'wristR',
+  'legL',
+  'kneeL',
+  'ankleL',
+  'toeL',
+  'legR',
+  'kneeR',
+  'ankleR',
+  'toeR',
+] as const;
+export type BoneName = (typeof BONES)[number];
+export const PARENT: Record<BoneName, BoneName | null> = {
+  root: null,
+  hips: 'root',
+  spine: 'hips',
+  chest: 'spine',
+  neck: 'chest',
+  head: 'neck',
+  clavL: 'chest',
+  armL: 'clavL',
+  elbowL: 'armL',
+  wristL: 'elbowL',
+  clavR: 'chest',
+  armR: 'clavR',
+  elbowR: 'armR',
+  wristR: 'elbowR',
+  legL: 'hips',
+  kneeL: 'legL',
+  ankleL: 'kneeL',
+  toeL: 'ankleL',
+  legR: 'hips',
+  kneeR: 'legR',
+  ankleR: 'kneeR',
+  toeR: 'ankleR',
+};
+const BI = (n: BoneName) => BONES.indexOf(n);
+
 export interface BodySpec {
   legLen: number; // ground to hip joint
-  torsoLen: number; // hip joint to shoulder line
-  neckLen: number;
-  headR: Vec3;
+  kneeH: number;
+  ankleH: number;
+  shoulderY: number; // shoulder joint height
   shoulderHalf: number;
   hipHalf: number;
-  chest: Vec3;
-  waist: Vec3;
-  pelvis: Vec3;
-  thighR: [number, number];
-  shinR: [number, number];
-  armR: [number, number];
-  foreR: [number, number];
-  armLen: [number, number];
-  armAngle: number; // rest-pose angle from vertical
+  upperArm: number;
+  foreArm: number;
+  armAngle: number; // A-pose angle from vertical
+  neckLen: number;
+  headR: Vec3;
+  muscle: number; // 0 = slight teenager .. 1 = powerful pro
+  frame: number; // skeletal breadth (ribcage, pelvis)
 }
 
 export const BODY_SPECS: Record<BodyKind, BodySpec> = {
-  // Skinny 16-year-old: slight shoulders, thin limbs, long legs, big rounded head.
+  // 16-year-old: slight, long-legged, a big rounded toy head.
   teen: {
-    legLen: 0.84,
-    torsoLen: 0.385,
-    neckLen: 0.09,
+    legLen: 0.86,
+    kneeH: 0.48,
+    ankleH: 0.085,
+    shoulderY: 1.27,
+    shoulderHalf: 0.172,
+    hipHalf: 0.078,
+    upperArm: 0.27,
+    foreArm: 0.24,
+    armAngle: 0.48,
+    neckLen: 0.1,
     headR: [0.165, 0.18, 0.168],
-    shoulderHalf: 0.18,
-    hipHalf: 0.072,
-    chest: [0.13, 0.13, 0.078],
-    waist: [0.108, 0.12, 0.074],
-    pelvis: [0.12, 0.085, 0.082],
-    thighR: [0.048, 0.04],
-    shinR: [0.039, 0.032],
-    armR: [0.034, 0.03],
-    foreR: [0.029, 0.026],
-    armLen: [0.27, 0.24],
-    armAngle: 0.5,
+    muscle: 0.12,
+    frame: 0,
   },
-  // Grown pro: broader, longer, a touch heavier, head relatively smaller.
+  // Senior pro: taller, broader frame, more muscle, head relatively smaller.
   adult: {
-    legLen: 0.9,
-    torsoLen: 0.43,
-    neckLen: 0.09,
-    headR: [0.155, 0.17, 0.16],
-    shoulderHalf: 0.205,
-    hipHalf: 0.082,
-    chest: [0.158, 0.14, 0.098],
-    waist: [0.128, 0.13, 0.088],
-    pelvis: [0.135, 0.09, 0.092],
-    thighR: [0.06, 0.05],
-    shinR: [0.048, 0.038],
-    armR: [0.043, 0.038],
-    foreR: [0.037, 0.032],
-    armLen: [0.28, 0.25],
-    armAngle: 0.45,
+    legLen: 0.92,
+    kneeH: 0.51,
+    ankleH: 0.09,
+    shoulderY: 1.38,
+    shoulderHalf: 0.198,
+    hipHalf: 0.088,
+    upperArm: 0.29,
+    foreArm: 0.26,
+    armAngle: 0.44,
+    neckLen: 0.1,
+    headR: [0.158, 0.172, 0.162],
+    muscle: 0.65,
+    frame: 1,
   },
 };
 
-// Bone order (matches buildCharacter).
-export const BONES = ['root', 'hips', 'body', 'torso', 'head', 'armL', 'elbowL', 'armR', 'elbowR', 'legL', 'kneeL', 'legR', 'kneeR'] as const;
-export type BoneName = (typeof BONES)[number];
-const B = (n: BoneName) => BONES.indexOf(n);
-
-/** Limb family, used by the kit shader: 0 core (head/torso/shorts), 1 arm, 2 leg. */
-type Family = 0 | 1 | 2;
-
-interface Prim {
-  f: SDF;
-  k: number; // blend radius into the body
-  bone: number;
-  fam: Family;
-  head?: boolean;
-}
-
-export interface Joints {
-  hip: Vec3;
-  shoulderY: number;
+export interface Skeleton {
+  spec: BodySpec;
+  pos: Record<BoneName, Vec3>; // world positions in the bind pose
+  armDir: [number, number]; // left arm direction (x, y); mirrored for the right
   neckTop: number;
   headC: Vec3;
-  shoulder: Vec3; // left (+x) shoulder joint
-  elbow: Vec3; // left
-  wrist: Vec3; // left
-  armDir: [number, number]; // unit, in x/y for the left arm (x mirrored for right)
-  knee: Vec3; // left
-  ankleY: number;
   footX: number;
 }
 
-export function joints(s: BodySpec): Joints {
-  const hipY = s.legLen;
-  const shoulderY = hipY + s.torsoLen;
-  const neckTop = shoulderY + 0.045 + s.neckLen;
-  const headC: Vec3 = [0, neckTop + s.headR[1] * 0.62, 0.005];
-  const shoulder: Vec3 = [s.shoulderHalf, shoulderY, 0];
+export function skeleton(s: BodySpec): Skeleton {
   const armDir: [number, number] = [Math.sin(s.armAngle), -Math.cos(s.armAngle)];
-  const elbow: Vec3 = [shoulder[0] + armDir[0] * s.armLen[0], shoulder[1] + armDir[1] * s.armLen[0], 0];
-  const wrist: Vec3 = [elbow[0] + armDir[0] * s.armLen[1], elbow[1] + armDir[1] * s.armLen[1], 0];
-  return {
-    hip: [s.hipHalf, hipY, 0],
-    shoulderY,
-    neckTop,
-    headC,
-    shoulder,
-    elbow,
-    wrist,
-    armDir,
-    knee: [s.hipHalf + 0.004, hipY * 0.555, 0],
-    ankleY: 0.09,
-    footX: s.hipHalf + 0.006,
-  };
+  const neckTop = s.shoulderY + 0.035 + s.neckLen * 0.75;
+  const headC: Vec3 = [0, neckTop + s.headR[1] * 0.6, 0.006];
+  const footX = s.hipHalf + 0.006;
+  const pos = {} as Record<BoneName, Vec3>;
+  pos.root = [0, 0, 0];
+  pos.hips = [0, s.legLen, 0];
+  pos.spine = [0, s.legLen + 0.07, 0];
+  pos.chest = [0, s.shoulderY - 0.17, 0];
+  pos.neck = [0, s.shoulderY + 0.035, -0.006];
+  pos.head = [0, neckTop, 0];
+  for (const [side, sx] of [
+    ['L', 1],
+    ['R', -1],
+  ] as const) {
+    const arm: Vec3 = [sx * s.shoulderHalf, s.shoulderY, 0];
+    const elbow: Vec3 = [arm[0] + sx * armDir[0] * s.upperArm, arm[1] + armDir[1] * s.upperArm, 0];
+    const wrist: Vec3 = [elbow[0] + sx * armDir[0] * s.foreArm, elbow[1] + armDir[1] * s.foreArm, 0];
+    pos[`clav${side}`] = [sx * 0.035, s.shoulderY + 0.012, 0.004];
+    pos[`arm${side}`] = arm;
+    pos[`elbow${side}`] = elbow;
+    pos[`wrist${side}`] = wrist;
+    pos[`leg${side}`] = [sx * s.hipHalf, s.legLen - 0.02, 0];
+    pos[`knee${side}`] = [sx * (s.hipHalf + 0.004), s.kneeH, 0.004];
+    pos[`ankle${side}`] = [sx * footX, s.ankleH, -0.012];
+    pos[`toe${side}`] = [sx * footX, 0.022, 0.088];
+  }
+  return { spec: s, pos, armDir, neckTop, headC, footX };
 }
 
-function prims(s: BodySpec, j: Joints): Prim[] {
-  const out: Prim[] = [];
-  const add = (f: SDF, k: number, bone: BoneName, fam: Family, head = false) => out.push({ f, k, bone: B(bone), fam, head });
-  const hipY = s.legLen;
-  const sy = j.shoulderY;
-  const ar = s.armR[0];
-  // Core: ribcage tapering to the waist, pelvis, neck.
-  add(ellipsoid([0, sy - s.chest[1] * 0.62, 0.004], s.chest), 0, 'torso', 0);
-  add(ellipsoid([0, hipY + 0.14, 0], s.waist), 0.08, 'body', 0);
-  add(ellipsoid([0, hipY + 0.02, -0.004], s.pelvis), 0.06, 'hips', 0);
-  add(roundCone([0, sy - 0.02, -0.006], [0, j.neckTop, 0], ar * 1.3, ar * 1.15), 0.045, 'torso', 0);
-  // Trapezius: shoulders slope down from the neck instead of a flat bar.
-  for (const sx of [-1, 1]) add(roundCone([sx * 0.03, sy + 0.025, -0.01], [sx * (s.shoulderHalf - 0.01), sy - 0.008, 0], ar * 1.05, ar * 1.15), 0.05, 'torso', 0);
-  // Head: big rounded ellipsoid, nose, ears.
-  const h = j.headC;
-  add(ellipsoid(h, s.headR), 0.045, 'head', 0, true);
-  add(ellipsoid([0, h[1] - 0.03, h[2] + s.headR[2] - 0.006], [0.019, 0.024, 0.02]), 0.018, 'head', 0, true);
-  for (const sx of [-1, 1]) add(ellipsoid([sx * (s.headR[0] - 0.004), h[1] - 0.01, h[2] - 0.012], [0.022, 0.036, 0.026]), 0.014, 'head', 0, true);
-  // Arms: rounded deltoid, loose sleeve, upper arm tapering to the elbow, forearm fuller
-  // near the elbow, mitten hand.
-  for (const sx of [-1, 1] as const) {
-    const L = sx > 0;
-    const sh: Vec3 = [sx * j.shoulder[0], j.shoulder[1], 0];
-    const el: Vec3 = [sx * j.elbow[0], j.elbow[1], 0];
-    const wr: Vec3 = [sx * j.wrist[0], j.wrist[1], 0];
-    const d: Vec3 = [sx * j.armDir[0], j.armDir[1], 0];
-    const at = (p: Vec3, t: number): Vec3 => [p[0] + d[0] * t, p[1] + d[1] * t, p[2]];
-    const up = L ? 'armL' : 'armR';
-    const lo = L ? 'elbowL' : 'elbowR';
-    add(sphere(at(sh, 0.012), ar * 1.4), 0.035, up, 1);
-    add(roundCone(at(sh, 0.01), at(sh, 0.11), ar * 1.38, ar * 1.32), 0.02, up, 1);
-    add(roundCone(sh, el, ar * 1.05, s.armR[1] * 0.92), 0.02, up, 1);
-    add(roundCone(at(el, 0.005), wr, s.foreR[0] * 1.1, s.foreR[1] * 0.85), 0.025, lo, 1);
-    add(ellipsoid(at(wr, 0.036), [s.foreR[1] * 1.35, s.foreR[1] * 1.7, s.foreR[1] * 1.2]), 0.02, lo, 1);
+// ---------------------------------------------------------------------------
+// 2. Muscles & skin
+
+/** Body family for shading: 0 core (head/torso/pelvis), 1 arm, 2 leg. */
+type Family = 0 | 1 | 2;
+
+export interface Muscle extends Shape {
+  bone: number;
+  fam: Family;
+  tag: string;
+}
+
+function muscles(sk: Skeleton): Muscle[] {
+  const s = sk.spec;
+  const m = s.muscle;
+  const fr = s.frame;
+  const P = sk.pos;
+  const out: Muscle[] = [];
+  const add = (sh: Shape, bone: BoneName, fam: Family, tag: string) => out.push({ ...sh, bone: BI(bone), fam, tag });
+  const sy = s.shoulderY;
+  const ly = s.legLen;
+  // Torso.
+  add(bEllipsoid([0, sy - 0.13, 0.004], [0.118 + 0.022 * fr + 0.012 * m, 0.135 + 0.01 * fr, 0.074 + 0.012 * fr + 0.008 * m]), 'chest', 0, 'rib');
+  for (const sx of [-1, 1]) {
+    add(bEllipsoid([sx * 0.058, sy - 0.085, 0.045 + 0.012 * m], [0.06 + 0.012 * m, 0.045 + 0.008 * m, 0.03 + 0.014 * m], 0.04), 'chest', 0, 'pec');
+    add(bEllipsoid([sx * (0.075 + 0.01 * fr), sy - 0.15, -0.025], [0.045 + 0.018 * m, 0.1, 0.045 + 0.006 * m], 0.05), 'chest', 0, 'lat');
+    add(bCone([sx * 0.03, sk.pos.neck[1] + 0.025, -0.02], [sx * (s.shoulderHalf - 0.035), sy + 0.004, -0.006], 0.032 + 0.012 * m, 0.036 + 0.01 * m, 0.05), 'chest', 0, 'trap');
   }
-  // Legs: shorts hanging like fabric, thigh tapering to a small knee, calf, slim ankle, boot.
-  for (const sx of [-1, 1] as const) {
-    const L = sx > 0;
-    const hp: Vec3 = [sx * j.hip[0], hipY, 0];
-    const kn: Vec3 = [sx * j.knee[0], j.knee[1], 0];
-    const an: Vec3 = [sx * j.footX, j.ankleY, 0];
-    const upper = L ? 'legL' : 'legR';
-    const lower = L ? 'kneeL' : 'kneeR';
-    const tr = s.thighR[0];
-    add(roundCone([hp[0] * 0.9, hipY + 0.02, 0], [sx * (j.hip[0] + 0.01), hipY - 0.16, 0], tr * 1.32, tr * 1.3), 0.035, upper, 2);
-    add(roundCone(hp, kn, tr * 1.12, s.thighR[1] * 1.02), 0.03, upper, 2);
-    add(sphere([kn[0], kn[1], 0.006], s.shinR[0] * 1.05), 0.02, lower, 2);
-    const calf: Vec3 = [kn[0], kn[1] - (kn[1] - an[1]) * 0.35, -0.008];
-    add(roundCone([kn[0], kn[1] - 0.03, -0.004], calf, s.shinR[0], s.shinR[0] * 1.06), 0.03, lower, 2);
-    add(roundCone(calf, an, s.shinR[0] * 1.04, s.shinR[1] * 0.85), 0.03, lower, 2);
-    // Boot: heel, mid-foot and a lower, slightly pointed toe; the sole is cut flat at y = 0.
-    const fx = sx * j.footX;
-    add(ellipsoid([fx, 0.048, -0.012], [0.041, 0.05, 0.055]), 0.03, lower, 2);
-    add(ellipsoid([fx, 0.036, 0.055], [0.043, 0.038, 0.07]), 0.03, lower, 2);
-    add(ellipsoid([fx, 0.026, 0.1], [0.034, 0.026, 0.045]), 0.025, lower, 2);
-    add(roundCone([fx, 0.05, 0], an, 0.04, s.shinR[1] * 0.95), 0.025, lower, 2);
+  add(bEllipsoid([0, ly + 0.18, 0.012], [0.096 + 0.016 * fr, 0.11, 0.068 + 0.006 * fr], 0.07), 'spine', 0, 'abs');
+  add(bEllipsoid([0, ly + 0.11, 0], [0.1 + 0.02 * fr, 0.09, 0.068 + 0.01 * fr], 0.06), 'spine', 0, 'waist');
+  add(bEllipsoid([0, ly + 0.03, -0.006], [0.112 + 0.02 * fr, 0.082, 0.076 + 0.01 * fr], 0.05), 'hips', 0, 'pelvis');
+  for (const sx of [-1, 1]) add(bEllipsoid([sx * 0.05, ly - 0.005, -0.045], [0.058 + 0.008 * m, 0.068, 0.042 + 0.01 * m], 0.04), 'hips', 0, 'glute');
+  // Neck & head.
+  add(bCone([0, sy - 0.03, -0.012], [0, sk.neckTop + 0.02, 0], 0.04 + 0.012 * m, 0.036 + 0.008 * m, 0.045), 'neck', 0, 'neck');
+  const h = sk.headC;
+  const [rx, ry, rz] = s.headR;
+  add(bEllipsoid(h, s.headR, 0.04), 'head', 0, 'cranium');
+  add(bEllipsoid([0, h[1] - ry * 0.42, h[2] + 0.018], [rx * 0.78, ry * 0.52, rz * 0.8], 0.06), 'head', 0, 'jaw');
+  add(bEllipsoid([0, h[1] - 0.03, h[2] + rz - 0.006], [0.019, 0.024, 0.02], 0.018), 'head', 0, 'nose');
+  for (const sx of [-1, 1]) add(bEllipsoid([sx * (rx - 0.004), h[1] - 0.012, h[2] - 0.012], [0.022, 0.036, 0.026], 0.014), 'head', 0, 'ear');
+  // Arms.
+  for (const [side, sx] of [
+    ['L', 1],
+    ['R', -1],
+  ] as const) {
+    const a = P[`arm${side}`];
+    const e = P[`elbow${side}`];
+    const w = P[`wrist${side}`];
+    const d: Vec3 = [sx * sk.armDir[0], sk.armDir[1], 0];
+    const at = (p: Vec3, t: number, dz = 0): Vec3 => [p[0] + d[0] * t, p[1] + d[1] * t, p[2] + dz];
+    const arm = `arm${side}` as BoneName;
+    const elbow = `elbow${side}` as BoneName;
+    const wrist = `wrist${side}` as BoneName;
+    add(bEllipsoid(at(a, 0.025), [0.04 + 0.014 * m, 0.052 + 0.01 * m, 0.044 + 0.012 * m], 0.04), arm, 1, 'deltoid');
+    add(bCone(a, e, 0.03, 0.025, 0.02), arm, 1, 'humerus');
+    add(bCone(at(a, 0.06, 0.01), at(a, 0.21, 0.008), 0.026 + 0.012 * m, 0.022 + 0.006 * m, 0.02), arm, 1, 'biceps');
+    add(bCone(at(a, 0.05, -0.012), at(e, -0.04, -0.01), 0.028 + 0.01 * m, 0.023 + 0.004 * m, 0.02), arm, 1, 'triceps');
+    add(bCone(e, w, 0.026 + 0.004 * m, 0.02 + 0.003 * m, 0.02), elbow, 1, 'forearm');
+    add(bCone(at(e, 0.015), at(e, 0.12), 0.03 + 0.008 * m, 0.024 + 0.004 * m, 0.02), elbow, 1, 'forearm2');
+    add(bEllipsoid(at(w, 0.045), [0.032 + 0.004 * m, 0.046, 0.024], 0.015), wrist, 1, 'hand');
+    add(bCone(at(w, 0.02, 0.02), at(w, 0.052, 0.034), 0.012, 0.01, 0.01), wrist, 1, 'thumb');
+  }
+  // Legs and feet.
+  for (const [side, sx] of [
+    ['L', 1],
+    ['R', -1],
+  ] as const) {
+    const hp = P[`leg${side}`];
+    const kn = P[`knee${side}`];
+    const an = P[`ankle${side}`];
+    const leg = `leg${side}` as BoneName;
+    const knee = `knee${side}` as BoneName;
+    const ankle = `ankle${side}` as BoneName;
+    const toe = `toe${side}` as BoneName;
+    const fx = sx * sk.footX;
+    add(bCone(hp, kn, 0.04 + 0.006 * fr, 0.032, 0.03), leg, 2, 'femur');
+    add(bCone([hp[0], hp[1] - 0.06, 0.016], [kn[0], kn[1] + 0.07, 0.022], 0.042 + 0.016 * m, 0.032 + 0.008 * m, 0.03), leg, 2, 'quads');
+    add(bCone([hp[0], hp[1] - 0.08, -0.016], [kn[0], kn[1] + 0.08, -0.016], 0.038 + 0.012 * m, 0.028, 0.03), leg, 2, 'hams');
+    add(bCone([hp[0] - sx * 0.022, hp[1] - 0.03, 0], [hp[0] - sx * 0.006, hp[1] - 0.2, 0], 0.036 + 0.008 * m, 0.024, 0.04), leg, 2, 'adductor');
+    add(bSphere([kn[0], kn[1], 0.024], 0.028, 0.02), knee, 2, 'patella');
+    add(bCone(kn, an, 0.03, 0.022, 0.02), knee, 2, 'tibia');
+    add(bEllipsoid([kn[0], kn[1] - 0.12, -0.02], [0.035 + 0.01 * m, 0.09, 0.037 + 0.01 * m], 0.04), knee, 2, 'calf');
+    add(bSphere(an, 0.028, 0.02), ankle, 2, 'ankle');
+    add(bEllipsoid([fx, 0.034, -0.03], [0.032, 0.034, 0.04], 0.02), ankle, 2, 'heel');
+    add(bEllipsoid([fx, 0.03, 0.035], [0.036, 0.028, 0.06], 0.025), ankle, 2, 'midfoot');
+    add(bEllipsoid([fx, 0.021, 0.098], [0.032, 0.02, 0.034], 0.02), toe, 2, 'toes');
   }
   return out;
 }
 
-export interface BodyData {
-  spec: BodySpec;
-  joints: Joints;
-  geometry: THREE.BufferGeometry; // positions in bind pose + skinIndex/skinWeight + fam
-  face: THREE.BufferGeometry; // decal over the face, UV-mapped to the face canvas
-  back: THREE.BufferGeometry; // decal over the shirt back, UV-mapped to the number canvas
+// ---------------------------------------------------------------------------
+// 3. Kit: garments built over the body
+
+export const GARMENT = { shirt: 0, shorts: 1, socks: 2, boots: 3, gloves: 4 } as const;
+
+interface Garment {
+  id: number;
+  sdf: SDF;
+  lo: Vec3;
+  hi: Vec3;
+}
+
+const pick = (ms: Muscle[], tags: string[]) => ms.filter((x) => tags.includes(x.tag));
+
+export interface KitOptions {
+  longSleeves: boolean;
+  gloves: boolean;
+}
+
+function garments(sk: Skeleton, ms: Muscle[], opt: KitOptions): Garment[] {
+  const s = sk.spec;
+  const sy = s.shoulderY;
+  const ly = s.legLen;
+  const [dx, dy] = sk.armDir;
+  const armT = (x: number, y: number) => (Math.abs(x) - s.shoulderHalf) * dx + (y - sy) * dy;
+  const onArm = (x: number) => Math.abs(x) - (s.shoulderHalf - 0.03);
+  const reach = s.shoulderHalf + (s.upperArm + s.foreArm + 0.12) * dx;
+  const out: Garment[] = [];
+
+  // Shirt: torso + upper arms, loose; crew neck, short or long sleeves, hem over the shorts.
+  const sleeveLen = opt.longSleeves ? s.upperArm + s.foreArm - 0.02 : 0.135;
+  const shirtTags = ['rib', 'pec', 'lat', 'trap', 'abs', 'waist', 'deltoid', 'humerus', 'biceps', 'triceps'];
+  if (opt.longSleeves) shirtTags.push('forearm', 'forearm2');
+  const shirtBase = blend(pick(ms, shirtTags), 1.6);
+  const neckR = 0.04 + 0.012 * s.muscle + 0.016;
+  out.push({
+    id: GARMENT.shirt,
+    lo: [-reach, ly - 0.08, -0.2],
+    hi: [reach, sy + 0.12, 0.2],
+    sdf: (x, y, z) => {
+      let d = shirtBase(x, y, z) - 0.016;
+      d = Math.max(d, ly - 0.01 - y); // hem
+      d = Math.max(d, Math.min(neckR - Math.hypot(x, z + 0.008), y - (sy - 0.07))); // neck hole
+      d = Math.max(d, Math.min(armT(x, y) - sleeveLen, onArm(x))); // sleeve ends
+      return d;
+    },
+  });
+
+  // Shorts: pelvis + upper thighs with loose, flared legs.
+  const shortsShapes = pick(ms, ['pelvis', 'glute', 'waist', 'femur', 'quads', 'hams', 'adductor']);
+  for (const sx of [-1, 1]) {
+    const hp = sk.pos[sx > 0 ? 'legL' : 'legR'];
+    shortsShapes.push({ ...bCone([hp[0], ly - 0.02, -0.004], [hp[0] + sx * 0.012, ly - 0.16, -0.004], 0.06 + 0.015 * s.frame, 0.064 + 0.016 * s.frame, 0.03), bone: 0, fam: 2, tag: 'flare' });
+  }
+  const shortsBase = blend(shortsShapes, 1.4);
+  out.push({
+    id: GARMENT.shorts,
+    lo: [-0.3, ly - 0.25, -0.2],
+    hi: [0.3, ly + 0.12, 0.2],
+    sdf: (x, y, z) => Math.max(shortsBase(x, y, z) - 0.016, y - (ly + 0.09), ly - 0.17 - y),
+  });
+
+  // Socks: over the shin and calf, into the boots.
+  const sockTop = s.kneeH - 0.035;
+  const socksBase = blend(pick(ms, ['tibia', 'calf', 'ankle', 'heel']));
+  out.push({
+    id: GARMENT.socks,
+    lo: [-0.2, 0.0, -0.15],
+    hi: [0.2, sockTop + 0.02, 0.15],
+    sdf: (x, y, z) => Math.max(socksBase(x, y, z) - 0.007, y - sockTop, 0.06 - y),
+  });
+
+  // Boots: around the foot, flat sole.
+  const bootsBase = blend(pick(ms, ['ankle', 'heel', 'midfoot', 'toes']), 1.2);
+  out.push({
+    id: GARMENT.boots,
+    lo: [-0.2, -0.02, -0.12],
+    hi: [0.2, 0.13, 0.2],
+    sdf: (x, y, z) => Math.max(bootsBase(x, y, z) - 0.013, y - 0.105, -y),
+  });
+
+  if (opt.gloves) {
+    const glovesBase = blend(pick(ms, ['hand', 'thumb']), 1.3);
+    const wristT = s.upperArm + s.foreArm - 0.03;
+    out.push({
+      id: GARMENT.gloves,
+      lo: [-reach, 0.4, -0.15],
+      hi: [reach, sy, 0.15],
+      sdf: (x, y, z) => Math.max(glovesBase(x, y, z) - 0.009, wristT - armT(x, y)),
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Mesh building
+
+const STEP = 0.02;
+
+function weights(positions: Float32Array, ms: Muscle[]) {
+  const n = positions.length / 3;
+  const skinIndex = new Uint16Array(n * 4);
+  const skinWeight = new Float32Array(n * 4);
+  const fam = new Float32Array(n);
+  const acc = new Float64Array(BONES.length);
+  const ds = new Float64Array(ms.length);
+  for (let i = 0; i < n; i++) {
+    const x = positions[i * 3];
+    const y = positions[i * 3 + 1];
+    const z = positions[i * 3 + 2];
+    acc.fill(0);
+    let dmin = Infinity;
+    let best = 0;
+    for (let k = 0; k < ms.length; k++) {
+      ds[k] = ms[k].f(x, y, z);
+      if (ds[k] < dmin) {
+        dmin = ds[k];
+        best = k;
+      }
+    }
+    for (let k = 0; k < ms.length; k++) acc[ms[k].bone] += Math.exp(-(ds[k] - dmin) / 0.018);
+    fam[i] = ms[best].fam;
+    const order = [...acc.keys()].sort((a, b) => acc[b] - acc[a]).slice(0, 4);
+    const sum = order.reduce((t, k) => t + acc[k], 0);
+    order.forEach((k, o) => {
+      skinIndex[i * 4 + o] = k;
+      skinWeight[i * 4 + o] = acc[k] / sum;
+    });
+  }
+  return { skinIndex, skinWeight, fam };
+}
+
+function toGeometry(positions: Float32Array, normals: Float32Array, indices: Uint32Array | number[], ms: Muscle[]) {
+  const w = weights(positions, ms);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(w.skinIndex, 4));
+  g.setAttribute('skinWeight', new THREE.BufferAttribute(w.skinWeight, 4));
+  g.setAttribute('fam', new THREE.BufferAttribute(w.fam, 1));
+  g.setIndex(new THREE.BufferAttribute(indices instanceof Uint32Array ? indices : new Uint32Array(indices), 1));
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** Copy of g keeping only the triangles that pass the test (vertex buffers are shared). */
+function filterTris(g: THREE.BufferGeometry, keep: (a: number, b: number, c: number) => boolean) {
+  const idx = g.getIndex()!.array as Uint32Array;
+  const out: number[] = [];
+  for (let i = 0; i < idx.length; i += 3) if (keep(idx[i], idx[i + 1], idx[i + 2])) out.push(idx[i], idx[i + 1], idx[i + 2]);
+  const c = new THREE.BufferGeometry();
+  for (const name of Object.keys(g.attributes)) c.setAttribute(name, g.getAttribute(name));
+  c.setIndex(new THREE.BufferAttribute(new Uint32Array(out), 1));
+  c.boundingSphere = g.boundingSphere;
+  return c;
 }
 
 /** Face canvas covers this head-relative rect (metres). */
 export const FACE_RECT = { w: 0.27, top: 0.13, bottom: -0.15 };
+
+export interface BodyData {
+  skel: Skeleton;
+  muscles: Muscle[];
+  body: THREE.BufferGeometry; // full skin (the Body layer)
+  face: THREE.BufferGeometry; // decal over the face
+}
+
+const bodyCache = new Map<BodyKind, BodyData>();
+
+export function bodyData(kind: BodyKind): BodyData {
+  const hit = bodyCache.get(kind);
+  if (hit) return hit;
+  const sk = skeleton(BODY_SPECS[kind]);
+  const ms = muscles(sk);
+  const skin = blend(ms);
+  const f: SDF = (x, y, z) => Math.max(skin(x, y, z), -y); // flat soles
+  const s = sk.spec;
+  const reach = s.shoulderHalf + (s.upperArm + s.foreArm + 0.12) * sk.armDir[0];
+  const top = sk.headC[1] + s.headR[1] + 0.03;
+  const mesh = surfaceNets(f, [-reach, -0.02, -0.2], [reach, top, 0.2], STEP);
+  const body = toGeometry(mesh.positions, mesh.normals, mesh.indices, ms);
+  const hc = sk.headC;
+  const face = decal(
+    body,
+    (p, n, fam) => fam === 0 && p.y > sk.neckTop - 0.02 && n.z > 0.25,
+    (p) => [(p.x - hc[0]) / FACE_RECT.w + 0.5, 1 - (hc[1] + FACE_RECT.top - p.y) / (FACE_RECT.top - FACE_RECT.bottom)],
+    0.0015,
+  );
+  const data = { skel: sk, muscles: ms, body, face };
+  bodyCache.set(kind, data);
+  return data;
+}
+
+export interface KitData {
+  kit: THREE.BufferGeometry; // all garments in one mesh, fam = garment id
+  bodyUnder: THREE.BufferGeometry; // skin with the parts hidden under the kit removed
+  back: THREE.BufferGeometry; // shirt-back decal for the number
+}
+
+const kitCache = new Map<string, KitData>();
+
+export function kitData(kind: BodyKind, opt: KitOptions): KitData {
+  const key = `${kind}|${opt.longSleeves ? 'L' : 'S'}|${opt.gloves ? 'G' : '-'}`;
+  const hit = kitCache.get(key);
+  if (hit) return hit;
+  const { skel: sk, muscles: ms, body } = bodyData(kind);
+  const gs = garments(sk, ms, opt);
+  const P: number[] = [];
+  const N: number[] = [];
+  const I: number[] = [];
+  const famList: number[] = [];
+  for (const g of gs) {
+    const m = surfaceNets(g.sdf, g.lo, g.hi, STEP);
+    const base = P.length / 3;
+    for (let i = 0; i < m.positions.length; i++) {
+      P.push(m.positions[i]);
+      N.push(m.normals[i]);
+    }
+    for (let i = 0; i < m.indices.length; i++) I.push(base + m.indices[i]);
+    for (let i = 0; i < m.positions.length / 3; i++) famList.push(g.id);
+  }
+  const kit = toGeometry(new Float32Array(P), new Float32Array(N), I, ms);
+  (kit.getAttribute('fam') as THREE.BufferAttribute).set(famList);
+
+  // Skin hidden under the kit isn't drawn.
+  const pos = body.getAttribute('position') as THREE.BufferAttribute;
+  const hidden = new Uint8Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    hidden[i] = gs.some((g) => g.sdf(x, y, z) < -0.006) ? 1 : 0;
+  }
+  const bodyUnder = filterTris(body, (a, b, c) => !(hidden[a] && hidden[b] && hidden[c]));
+
+  const sy = sk.spec.shoulderY;
+  const bw = 0.2;
+  const by0 = sy - 0.05;
+  const back = decal(
+    kit,
+    (p, n, fam) => fam === GARMENT.shirt && n.z < -0.3 && p.y < sy + 0.02 && p.y > sk.spec.legLen + 0.05 && Math.abs(p.x) < 0.15,
+    (p) => [0.5 - p.x / bw, 1 - (by0 - p.y) / bw], // seen from behind, +x is on the viewer's left
+    0.0015,
+  );
+  const data = { kit, bodyUnder, back };
+  kitCache.set(key, data);
+  return data;
+}
 
 function decal(
   src: THREE.BufferGeometry,
@@ -248,84 +553,6 @@ function decal(
   return g;
 }
 
-const cache = new Map<BodyKind, BodyData>();
-
-export function bodyData(kind: BodyKind): BodyData {
-  const hit = cache.get(kind);
-  if (hit) return hit;
-  const spec = BODY_SPECS[kind];
-  const j = joints(spec);
-  const ps = prims(spec, j);
-  const f: SDF = (x, y, z) => {
-    let d = ps[0].f(x, y, z);
-    for (let i = 1; i < ps.length; i++) d = smin(d, ps[i].f(x, y, z), ps[i].k);
-    return Math.max(d, -y); // flat soles
-  };
-  const top = j.headC[1] + spec.headR[1] + 0.03;
-  const reach = j.wrist[0] + 0.12;
-  const mesh = surfaceNets(f, [-reach, -0.02, -0.2], [reach, top, 0.2], 0.02);
-
-  // Skin weights: each primitive's own distance decides how strongly its bone pulls.
-  const n = mesh.positions.length / 3;
-  const skinIndex = new Uint16Array(n * 4);
-  const skinWeight = new Float32Array(n * 4);
-  const fam = new Float32Array(n);
-  const acc = new Float64Array(BONES.length);
-  for (let i = 0; i < n; i++) {
-    const x = mesh.positions[i * 3];
-    const y = mesh.positions[i * 3 + 1];
-    const z = mesh.positions[i * 3 + 2];
-    acc.fill(0);
-    let best = Infinity;
-    let bestFam: Family = 0;
-    const ds = ps.map((p) => p.f(x, y, z));
-    const dmin = Math.min(...ds);
-    ps.forEach((p, k) => {
-      const d = ds[k];
-      acc[p.bone] += Math.exp(-(d - dmin) / 0.018);
-      if (d < best) {
-        best = d;
-        bestFam = p.fam;
-      }
-    });
-    fam[i] = bestFam;
-    const order = [...acc.keys()].sort((a, b) => acc[b] - acc[a]).slice(0, 4);
-    const sum = order.reduce((s2, k) => s2 + acc[k], 0);
-    order.forEach((k, o) => {
-      skinIndex[i * 4 + o] = k;
-      skinWeight[i * 4 + o] = acc[k] / sum;
-    });
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
-  geometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3));
-  geometry.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
-  geometry.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
-  geometry.setAttribute('fam', new THREE.BufferAttribute(fam, 1));
-  geometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
-  geometry.computeBoundingSphere();
-
-  const hc = j.headC;
-  const face = decal(
-    geometry,
-    (p, nn, fm) => fm === 0 && p.y > j.neckTop - 0.02 && nn.z > 0.25,
-    // Canvas rows run top-down; texture v runs bottom-up.
-    (p) => [(p.x - hc[0]) / FACE_RECT.w + 0.5, 1 - (hc[1] + FACE_RECT.top - p.y) / (FACE_RECT.top - FACE_RECT.bottom)],
-    0.0015,
-  );
-  const bw = 0.2;
-  const by0 = j.shoulderY - 0.04;
-  const back = decal(
-    geometry,
-    (p, nn, fm) => fm === 0 && nn.z < -0.3 && p.y < j.shoulderY + 0.02 && p.y > spec.legLen + 0.1,
-    (p) => [0.5 - p.x / bw, 1 - (by0 - p.y) / bw], // seen from behind, +x is on the viewer's left
-    0.0015,
-  );
-  const data = { spec, joints: j, geometry, face, back };
-  cache.set(kind, data);
-  return data;
-}
-
 // ---------------------------------------------------------------------------
 // Hair and beards: smooth solids hugging the head (their inside is hidden by the head).
 
@@ -338,30 +565,25 @@ export function hairGeometry(kind: BodyKind, style: HairStyle | 'beard'): THREE.
     hairCache.set(key, null);
     return null;
   }
-  const s = BODY_SPECS[kind];
-  const j = joints(s);
-  const [rx, ry, rz] = s.headR;
-  const hc = j.headC;
-  // Head-relative coordinates.
+  const sk = skeleton(BODY_SPECS[kind]);
+  const [rx, ry, rz] = sk.spec.headR;
+  const hc = sk.headC;
   const shell = (th: number): SDF => ellipsoid([0, 0, 0], [rx + th, ry + th, rz + th]);
-  // Volume that varies over the head: full on top, tapering to short sides and nape.
   const head0 = ellipsoid([0, 0, 0], [rx, ry, rz]);
   const sstep = (e0: number, e1: number, v: number) => {
     const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0)));
     return t * t * (3 - 2 * t);
   };
+  // Volume that varies over the head: full on top, tapering to short sides and nape.
   const styled = (top: number, side: number, frontLift = 0.006): SDF => (x, y, z) =>
     head0(x, y, z) - (side + (top - side) * sstep(-0.02, ry * 0.85, y) + frontLift * sstep(0, rz, z) * sstep(0.03, ry, y));
-  // Hairline: high at the forehead, down to the nape at the back.
-  const hairline = (front: number, back: number) => (x: number, y: number, z: number) => {
+  const hairline = (front: number, back: number) => (_x: number, y: number, z: number) => {
     const zf = Math.max(0, z / rz);
     const zb = Math.max(0, -z / rz);
-    void x;
     return -(y - (0.01 + front * zf - back * zb));
   };
   const cut = (a: SDF, m: SDF): SDF => (x, y, z) => Math.max(a(x, y, z), m(x, y, z));
   const join = (a: SDF, b: SDF, k = 0.02): SDF => (x, y, z) => smin(a(x, y, z), b(x, y, z), k);
-  // Hairline with a shaped nape and short sideburns in front of the ears.
   const crop = (th: number, front = 0.075) => cut(styled(th * 1.45, th * 0.35), hairline(front, 0.075));
   let f: SDF;
   switch (style) {
@@ -414,7 +636,7 @@ export function hairGeometry(kind: BodyKind, style: HairStyle | 'beard'): THREE.
     case 'beard':
       // A short, close-cropped beard along the jaw, leaving the mouth clear.
       f = cut(cut(shell(0.008), (_x, y) => y + 0.06), (x, y, z) => {
-        const mouthSlot = Math.max(Math.abs(x) - 0.034, Math.abs(y + 0.085) - 0.011, -(z - 0.05));
+        const mouthSlot = Math.max(Math.abs(x) - 0.034, Math.abs(y + 0.088) - 0.011, -(z - 0.05));
         return Math.max(-(z + 0.04), -mouthSlot);
       });
       break;
@@ -424,8 +646,8 @@ export function hairGeometry(kind: BodyKind, style: HairStyle | 'beard'): THREE.
   const ext = Math.max(rx, ry, rz) + 0.12;
   const m = surfaceNets(f, [-ext, -ext, -ext], [ext, ext + 0.05, ext], 0.013);
   const g = new THREE.BufferGeometry();
-  // Hair is a child of the head bone, whose origin is the neck top.
-  const off = hc[1] - j.neckTop;
+  // Hair is a child of the head bone, whose origin is the top of the neck.
+  const off = hc[1] - sk.neckTop;
   const posArr = m.positions;
   for (let i = 0; i < posArr.length; i += 3) {
     posArr[i + 1] += off;

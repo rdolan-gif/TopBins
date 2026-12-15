@@ -205,7 +205,11 @@ The rest of the match is simulated around your moments. Your goals and assists c
 
 - **Stack:** Vite + React + TypeScript; **Three.js via React Three Fiber** (plus drei) for 3D; Zustand for game state; plain TS modules for simulation (physics, match sim, career sim) with no React dependency.
 - **Target:** phone browser in portrait first, holding 60 fps on mid-range phones. Low poly counts, baked or simple lighting, instanced crowds and a capped device pixel ratio. Deploy to GitHub Pages.
-- **Characters, phase 1:** built procedurally in code from bevelled boxes and simple shapes, so there's no asset pipeline yet. Joints are driven by code-defined animations (run-up, strike, celebrate, keeper dive).
+- **Characters, phase 1:** built procedurally in code, in three layers like a real character artist would, so there's no asset pipeline yet:
+  1. **Skeleton:** a 22-joint footballer rig placed from human proportions (spine, neck, collarbones, wrists, ankles, toes).
+  2. **Body:** muscles attached to the bones and wrapped in one smooth skin (a matte vinyl-toy look). Body types are parameters: a skinny 16-year-old for the player's start, broader adults for opponents.
+  3. **Kit:** real garments made over the body (shirt, shorts, socks, boots, keeper gloves), coloured and patterned per club. Hidden skin under the kit isn't drawn.
+  Faces are painted decals that follow the head; hair and beards are separate pieces on the head bone. Joints are driven by code-defined animations (run-up, strike, celebrate, keeper dive). The `#lineup` page shows each layer.
 - **Characters, phase 2:** Blender-made rigged glTF models and animation clips, for polish once the gameplay is proven.
 - **Saves:** localStorage/IndexedDB with versioned saves; one active career plus meta progress.
 - **Testing:**
