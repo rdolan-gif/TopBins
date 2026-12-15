@@ -8,6 +8,10 @@ export interface KeeperSetup {
   react: number; // reaction delay after the strike (s)
   reach: number; // reach multiplier (1 = average)
   readNoise: number; // metres of error in his read of the path
+  /** Penalties: he commits as the ball is struck, reading it right with this probability. */
+  penalty?: { read: number };
+  /** Standing body radius multiplier (a keeper rushing out makes himself big). */
+  spread?: number;
 }
 
 export type KeeperMode = 0 | 1 | 2; // set, diving, watching it go
@@ -41,6 +45,7 @@ export function predictCrossing(b: BallState, t: number, zPlane: number, maxT = 
 export class Keeper {
   mode: KeeperMode = 0;
   private planned = false;
+  private reactAt: number;
   private t0 = 0;
   private dur = 0.5;
   private F0: V3;
@@ -57,21 +62,49 @@ export class Keeper {
     this.H0 = v3(s.x0, STAND_HANDS_Y, s.z);
     this.F1 = this.F0;
     this.H1 = this.H0;
+    this.reactAt = s.react;
+  }
+
+  /** The ball changed course (a header, a pass, a deflection): read it again after his reaction time. */
+  replan(t: number) {
+    if (this.mode === 1) return; // already committed to a dive
+    this.planned = false;
+    this.mode = 0;
+    this.reactAt = t + this.s.react;
   }
 
   /** Called every step with the live ball. */
   update(t: number, b: BallState) {
-    if (this.planned || t < this.s.react) return;
+    if (this.planned || t < this.reactAt) return;
     this.planned = true;
-    const c = b.p.z > this.s.z ? predictCrossing(b, t, this.s.z) : null;
-    if (!c) {
-      this.mode = 2;
-      return;
+    let c = b.p.z > this.s.z ? predictCrossing(b, t, this.s.z) : null;
+    let tx: number;
+    let ty: number;
+    if (this.s.penalty) {
+      // Penalty: he goes as it's struck. Read it, or guess a side (and sometimes stand tall).
+      const roll = this.rand();
+      if (c && roll < this.s.penalty.read) {
+        tx = c.x + (this.rand() * 2 - 1) * 0.25;
+        ty = Math.max(0.2, c.y + (this.rand() * 2 - 1) * 0.2);
+      } else if (roll < this.s.penalty.read + (1 - this.s.penalty.read) * 0.12) {
+        tx = this.s.x0;
+        ty = 1.2;
+      } else {
+        const side = this.rand() < 0.5 ? -1 : 1;
+        tx = side * (1.4 + this.rand() * 1.6);
+        ty = 0.3 + this.rand() * 1.4;
+      }
+      c = { x: tx, y: ty, t };
+    } else {
+      if (!c) {
+        this.mode = 2;
+        return;
+      }
+      // Imperfect read, but sharp on anything near him.
+      const near = clamp(Math.abs(c.x - this.s.x0) / 1.8, 0.25, 1);
+      tx = c.x + (this.rand() * 2 - 1) * this.s.readNoise * near;
+      ty = Math.max(0.15, c.y + (this.rand() * 2 - 1) * this.s.readNoise * 0.6 * near);
     }
-    // Imperfect read, but sharp on anything near him.
-    const near = clamp(Math.abs(c.x - this.s.x0) / 1.8, 0.25, 1);
-    const tx = c.x + (this.rand() * 2 - 1) * this.s.readNoise * near;
-    const ty = Math.max(0.15, c.y + (this.rand() * 2 - 1) * this.s.readNoise * 0.6 * near);
     if (Math.abs(tx) > GOAL_HALF_W + 0.55 || ty > GOAL_H + 0.45) {
       this.mode = 2; // going wide: watch it
       return;
@@ -107,7 +140,7 @@ export class Keeper {
 
   pose(t: number): KeeperPose {
     if (this.mode !== 1 || t < this.t0) {
-      return { F: this.F0, H: this.H0, p: 0, mode: this.mode, bodyR: KEEPER_STAND_R, handR: KEEPER_HAND_R };
+      return { F: this.F0, H: this.H0, p: 0, mode: this.mode, bodyR: KEEPER_STAND_R * (this.s.spread ?? 1), handR: KEEPER_HAND_R };
     }
     const p = clamp((t - this.t0) / this.dur, 0, 1);
     const e = easeOutCubic(p);
