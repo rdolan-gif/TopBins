@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Look, Pattern } from '../game/look';
-import { BODY_SPECS, bodyData, BodyKind, BoneName, BONES, FACE_RECT, hairGeometry, kitData, PARENT } from './body';
+import { bodyData, BoneName, BONES, FACE_RECT, hairGeometry, kitData, PARENT } from './body';
 import { softGradient } from './textures';
 
 // A footballer as ONE smooth skinned mesh (vinyl-toy style), plus a painted face and
@@ -253,8 +253,8 @@ function shaderMaterial(uniforms: Record<string, { value: unknown }>, body: stri
   return m;
 }
 
-function skinMaterial(look: Look, kind: BodyKind) {
-  const s = BODY_SPECS[kind];
+function skinMaterial(look: Look) {
+  const s = bodyData(look.body).skel.spec;
   return shaderMaterial(
     { uSkin: { value: new THREE.Color(look.skin) }, uBase: { value: new THREE.Color('#2b2f45') }, uLy: { value: s.legLen } },
     `uniform vec3 uSkin, uBase; uniform float uLy;
@@ -268,9 +268,9 @@ vec3 paint(vec3 p, float fam) {
   );
 }
 
-function kitMaterial(look: Look, kind: BodyKind, longSleeves: boolean) {
-  const s = BODY_SPECS[kind];
-  const sk = bodyData(kind).skel;
+function kitMaterial(look: Look, longSleeves: boolean) {
+  const sk = bodyData(look.body).skel;
+  const s = sk.spec;
   const k = look.kit;
   const col = (c: string) => new THREE.Color(c);
   const sleeveLen = longSleeves ? s.upperArm + s.foreArm - 0.02 : 0.135;
@@ -330,12 +330,12 @@ vec3 paint(vec3 p, float fam) {
 // ---------------------------------------------------------------------------
 
 export function buildCharacter(look: Look): Rig {
-  const kind = look.body;
-  const data = bodyData(kind);
+  const ph = look.body;
+  const data = bodyData(ph);
   const sk = data.skel;
   const spec = sk.spec;
   const longSleeves = !!look.gloves; // keepers wear long sleeves and gloves
-  const kd = kitData(kind, { longSleeves, gloves: !!look.gloves });
+  const kd = kitData(ph, { longSleeves, gloves: !!look.gloves });
   const root = new THREE.Group();
 
   // 1. Skeleton, in the bind pose. Arm bones carry the A-pose angle so their
@@ -372,14 +372,14 @@ export function buildCharacter(look: Look): Rig {
 
   // 2. Body: skin over muscles. The full body shows in the Body layer; with the kit on,
   //    only the skin that isn't covered is drawn.
-  const skinMat = skinMaterial(look, kind);
+  const skinMat = skinMaterial(look);
   const bodyFull = skinned(data.body, skinMat);
   const bodyUnder = skinned(kd.bodyUnder, skinMat);
   const face = skinned(data.face, decalMat(faceKey(look), canvasTex(faceKey(look), FW, FH, (g) => drawFace(g, look))));
   const skinDetail: THREE.Mesh[] = [face];
   for (const style of [look.hair.style, look.face.facial === 'beard' ? 'beard' : null] as const) {
     if (!style) continue;
-    const g = hairGeometry(kind, style);
+    const g = hairGeometry(ph, style);
     if (!g) continue;
     const m = new THREE.Mesh(g, hairMat(look.hair.color));
     bones.head.add(m);
@@ -387,7 +387,7 @@ export function buildCharacter(look: Look): Rig {
   }
 
   // 3. Kit: garments over the body, plus the shirt number.
-  const kitMat = kitMaterial(look, kind, longSleeves);
+  const kitMat = kitMaterial(look, longSleeves);
   const kit = skinned(kd.kit, kitMat);
   const k = look.kit;
   const num = skinned(kd.back, decalMat(`n|${k.number}|${k.numberColor}|${k.primary}`, numberTex(k.number, k.numberColor, k.primary)));

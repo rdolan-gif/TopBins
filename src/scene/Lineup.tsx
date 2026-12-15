@@ -1,7 +1,7 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { HERO_LOOK, Look, randomLook, TEAM_KITS } from '../game/look';
+import { HERO_LOOK, Look, Physique, randomLook, TEAM_KITS } from '../game/look';
 import { buildCharacter, disposeRig, Layer, resetPose, setLayer } from './character';
 import { toon } from './textures';
 
@@ -18,15 +18,22 @@ const SLOTS: [number, number, number][] = [
   [0.8, 0, 0.4],
 ];
 
-function Squad({ seed, turn, layer }: { seed: number; turn: number; layer: Layer }) {
-  const rigs = useMemo(() => {
+const HERO_SLOT = 5;
+
+function Squad({ seed, turn, layer, hero }: { seed: number; turn: number; layer: Layer; hero: Physique }) {
+  // Your player always stands front centre; the others are generated.
+  const others = useMemo(() => {
     const kits = [TEAM_KITS.home, TEAM_KITS.away];
-    const looks: Look[] = SLOTS.map((_, i) =>
-      i === 5 ? (seed === 1 ? HERO_LOOK : randomLook(seed * 13 + i, TEAM_KITS.home)) : i === 0 ? randomLook(seed * 13 + i, TEAM_KITS.keeper, { keeper: true }) : randomLook(seed * 13 + i, kits[i % 2]),
-    );
-    return looks.map((l) => buildCharacter(l));
+    return SLOTS.map((_, i) => {
+      if (i === HERO_SLOT) return null;
+      const look: Look = i === 0 ? randomLook(seed * 13 + i, TEAM_KITS.keeper, { keeper: true }) : randomLook(seed * 13 + i, kits[i % 2]);
+      return buildCharacter(look);
+    });
   }, [seed]);
-  useEffect(() => () => rigs.forEach(disposeRig), [rigs]);
+  const heroRig = useMemo(() => buildCharacter({ ...HERO_LOOK, body: hero }), [hero]);
+  const rigs = useMemo(() => others.map((r, i) => (i === HERO_SLOT ? heroRig : r!)), [others, heroRig]);
+  useEffect(() => () => others.forEach((r) => r && disposeRig(r)), [others]);
+  useEffect(() => () => disposeRig(heroRig), [heroRig]);
   useEffect(() => rigs.forEach((r) => setLayer(r, layer)), [rigs, layer]);
   const yaw = useRef(0);
   useFrame(({ clock }, dt) => {
@@ -63,8 +70,8 @@ function Cam({ close }: { close: boolean }) {
   const look = useRef(new THREE.Vector3(0, 1.2, 0));
   useFrame((_, dt) => {
     const a = Math.min(1, dt * 4);
-    const pos = close ? new THREE.Vector3(0.45, 1.0, 4.3) : new THREE.Vector3(0, 1.55, 8.6);
-    const tgt = close ? new THREE.Vector3(0, 0.78, 0.4) : new THREE.Vector3(0, 1.2, 0);
+    const pos = close ? new THREE.Vector3(0.45, 1.3, 4.6) : new THREE.Vector3(0, 1.55, 8.6);
+    const tgt = close ? new THREE.Vector3(0, 1.02, 0.4) : new THREE.Vector3(0, 1.2, 0);
     camera.position.lerp(pos, a);
     look.current.lerp(tgt, a);
     camera.lookAt(look.current);
@@ -116,6 +123,14 @@ export function Lineup() {
   const [turn, setTurn] = useState(0);
   const [close, setClose] = useState(false);
   const [layer, setLayerState] = useState<Layer>('kit');
+  // Growth preview: sliders move freely, the body is rebuilt a moment after they settle.
+  const [age, setAge] = useState(16);
+  const [training, setTraining] = useState(10);
+  const [hero, setHero] = useState<Physique>(HERO_LOOK.body);
+  useEffect(() => {
+    const id = setTimeout(() => setHero({ age, muscle: training / 100 }), 180);
+    return () => clearTimeout(id);
+  }, [age, training]);
   return (
     <div className="app">
       <div className="stage">
@@ -124,12 +139,22 @@ export function Lineup() {
           <hemisphereLight args={['#ffffff', '#3d8a3a', 1.4]} />
           <directionalLight position={[3, 6, 5]} intensity={2} />
           <Room />
-          <Squad seed={seed} turn={turn} layer={layer} />
+          <Squad seed={seed} turn={turn} layer={layer} hero={hero} />
           <Cam close={close} />
         </Canvas>
         <div className="lineup-ui">
           <div className="lineup-title">Squad lineup</div>
-          <div className="lineup-sub">Look #{seed}{seed === 1 ? ' · your player is front centre' : ''}</div>
+          <div className="lineup-sub">Your player is front centre · squad look #{seed}</div>
+          <div className="growth">
+            <label htmlFor="age">
+              Age <b>{age}</b>
+            </label>
+            <input id="age" type="range" min={16} max={36} step={1} value={age} onChange={(e) => setAge(Number(e.target.value))} />
+            <label htmlFor="training">
+              Training <b>{training}%</b>
+            </label>
+            <input id="training" type="range" min={0} max={100} step={10} value={training} onChange={(e) => setTraining(Number(e.target.value))} />
+          </div>
           <div className="layer-switch" role="radiogroup" aria-label="Construction layer">
             {(['skeleton', 'body', 'kit'] as Layer[]).map((l) => (
               <button key={l} role="radio" aria-checked={layer === l} className={layer === l ? 'on' : ''} onClick={() => setLayerState(l)}>

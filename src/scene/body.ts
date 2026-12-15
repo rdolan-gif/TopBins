@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import type { BodyKind, HairStyle } from '../game/look';
+import type { HairStyle, Physique } from '../game/look';
 import { bCone, bEllipsoid, blend, bSphere, ellipsoid, roundCone, SDF, Shape, smin, sphere, surfaceNets, Vec3 } from './sdf';
 
-export type { BodyKind };
 
 // A footballer built the way an artist would, in three layers:
 //   1. SKELETON: a 22-joint rig placed from human proportions.
@@ -81,7 +80,7 @@ export interface BodySpec {
   frame: number; // skeletal breadth (ribcage, pelvis)
 }
 
-export const BODY_SPECS: Record<BodyKind, BodySpec> = {
+const ANCHORS: Record<'teen' | 'adult', BodySpec> = {
   // 16-year-old: slight, long-legged, a big rounded toy head.
   teen: {
     legLen: 0.86,
@@ -116,6 +115,39 @@ export const BODY_SPECS: Record<BodyKind, BodySpec> = {
   },
 };
 
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+const snap = (v: number, steps: number) => Math.round(clamp01(v) * steps) / steps;
+
+/**
+ * Body proportions for a physique. Growth (16 -> ~22) moves the skeleton from the teen to
+ * the adult anchor; training sets muscle; from the early thirties the frame thickens a little
+ * and muscle tails off. Values are snapped to small steps so meshes can be cached and shared.
+ */
+export function physiqueSpec(ph: Physique): { key: string; spec: BodySpec } {
+  const grown = snap((ph.age - 16) / 6, 5);
+  const vet = snap((ph.age - 31) / 8, 4);
+  const muscle = Math.round(clamp01(ph.muscle) * (1 - 0.35 * vet) * 10) / 10;
+  const a = ANCHORS.teen;
+  const b = ANCHORS.adult;
+  const L = (x: number, y: number) => x + (y - x) * grown;
+  const spec: BodySpec = {
+    legLen: L(a.legLen, b.legLen),
+    kneeH: L(a.kneeH, b.kneeH),
+    ankleH: L(a.ankleH, b.ankleH),
+    shoulderY: L(a.shoulderY, b.shoulderY),
+    shoulderHalf: L(a.shoulderHalf, b.shoulderHalf) + 0.01 * muscle,
+    hipHalf: L(a.hipHalf, b.hipHalf),
+    upperArm: L(a.upperArm, b.upperArm),
+    foreArm: L(a.foreArm, b.foreArm),
+    armAngle: L(a.armAngle, b.armAngle),
+    neckLen: L(a.neckLen, b.neckLen),
+    headR: [L(a.headR[0], b.headR[0]), L(a.headR[1], b.headR[1]), L(a.headR[2], b.headR[2])],
+    muscle,
+    frame: grown + 0.35 * vet,
+  };
+  return { key: `${grown}|${muscle}|${vet}`, spec };
+}
+
 export interface Skeleton {
   spec: BodySpec;
   pos: Record<BoneName, Vec3>; // world positions in the bind pose
@@ -128,7 +160,8 @@ export interface Skeleton {
 export function skeleton(s: BodySpec): Skeleton {
   const armDir: [number, number] = [Math.sin(s.armAngle), -Math.cos(s.armAngle)];
   const neckTop = s.shoulderY + 0.035 + s.neckLen * 0.75;
-  const headC: Vec3 = [0, neckTop + s.headR[1] * 0.6, 0.006];
+  // The head sits on top of a short, visible neck (not straight on the shoulders).
+  const headC: Vec3 = [0, neckTop + s.headR[1] * 0.84, 0.006];
   const footX = s.hipHalf + 0.006;
   const pos = {} as Record<BoneName, Vec3>;
   pos.root = [0, 0, 0];
@@ -413,12 +446,13 @@ export interface BodyData {
   face: THREE.BufferGeometry; // decal over the face
 }
 
-const bodyCache = new Map<BodyKind, BodyData>();
+const bodyCache = new Map<string, BodyData>();
 
-export function bodyData(kind: BodyKind): BodyData {
-  const hit = bodyCache.get(kind);
+export function bodyData(ph: Physique): BodyData {
+  const { key, spec } = physiqueSpec(ph);
+  const hit = bodyCache.get(key);
   if (hit) return hit;
-  const sk = skeleton(BODY_SPECS[kind]);
+  const sk = skeleton(spec);
   const ms = muscles(sk);
   const skin = blend(ms);
   const f: SDF = (x, y, z) => Math.max(skin(x, y, z), -y); // flat soles
@@ -435,7 +469,7 @@ export function bodyData(kind: BodyKind): BodyData {
     0.0015,
   );
   const data = { skel: sk, muscles: ms, body, face };
-  bodyCache.set(kind, data);
+  bodyCache.set(key, data);
   return data;
 }
 
@@ -447,11 +481,11 @@ export interface KitData {
 
 const kitCache = new Map<string, KitData>();
 
-export function kitData(kind: BodyKind, opt: KitOptions): KitData {
-  const key = `${kind}|${opt.longSleeves ? 'L' : 'S'}|${opt.gloves ? 'G' : '-'}`;
+export function kitData(ph: Physique, opt: KitOptions): KitData {
+  const key = `${physiqueSpec(ph).key}|${opt.longSleeves ? 'L' : 'S'}|${opt.gloves ? 'G' : '-'}`;
   const hit = kitCache.get(key);
   if (hit) return hit;
-  const { skel: sk, muscles: ms, body } = bodyData(kind);
+  const { skel: sk, muscles: ms, body } = bodyData(ph);
   const gs = garments(sk, ms, opt);
   const P: number[] = [];
   const N: number[] = [];
@@ -558,14 +592,15 @@ function decal(
 
 const hairCache = new Map<string, THREE.BufferGeometry | null>();
 
-export function hairGeometry(kind: BodyKind, style: HairStyle | 'beard'): THREE.BufferGeometry | null {
-  const key = `${kind}|${style}`;
+export function hairGeometry(ph: Physique, style: HairStyle | 'beard'): THREE.BufferGeometry | null {
+  const ps = physiqueSpec(ph);
+  const key = `${ps.key}|${style}`;
   if (hairCache.has(key)) return hairCache.get(key)!;
   if (style === 'bald') {
     hairCache.set(key, null);
     return null;
   }
-  const sk = skeleton(BODY_SPECS[kind]);
+  const sk = skeleton(ps.spec);
   const [rx, ry, rz] = sk.spec.headR;
   const hc = sk.headC;
   const shell = (th: number): SDF => ellipsoid([0, 0, 0], [rx + th, ry + th, rz + th]);

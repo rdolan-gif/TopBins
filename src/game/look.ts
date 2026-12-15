@@ -27,10 +27,14 @@ export interface TeamKit {
   numberColor: string;
 }
 
-export type BodyKind = 'teen' | 'adult';
+/** How the body has developed: age drives growth, training drives muscle (0..1). */
+export interface Physique {
+  age: number;
+  muscle: number;
+}
 
 export interface Look {
-  body: BodyKind;
+  body: Physique;
   skin: string;
   hair: { style: HairStyle; color: string };
   face: { eyes: Eyes; brows: Brows; mouth: Mouth; facial: Facial };
@@ -64,7 +68,7 @@ export const TEAM_KITS = {
 const pick = <T,>(r: () => number, arr: readonly T[]) => arr[Math.floor(r() * arr.length) % arr.length];
 
 /** A random, deterministic look for a generated player. */
-export function randomLook(seed: number, kit: TeamKit, opts: { number?: number; keeper?: boolean; body?: BodyKind } = {}): Look {
+export function randomLook(seed: number, kit: TeamKit, opts: { number?: number; keeper?: boolean; body?: Physique } = {}): Look {
   const r = rng(seed * 2654435761 + 17);
   const skin = pick(r, SKIN_TONES);
   const darkSkin = SKIN_TONES.indexOf(skin) >= 4;
@@ -73,7 +77,8 @@ export function randomLook(seed: number, kit: TeamKit, opts: { number?: number; 
   if (darkSkin && r() < 0.7) color = pick(r, ['#111111', '#2b1a10', '#1b1410']);
   const facial = r() < 0.55 ? 'none' : pick(r, FACIAL);
   return {
-    body: opts.body ?? 'adult',
+    // Grown pros, in a few muscle builds so body meshes are shared between players.
+    body: opts.body ?? { age: 26, muscle: [0.5, 0.7, 0.85][Math.floor(r() * 3)] },
     skin,
     hair: { style, color },
     face: { eyes: pick(r, EYES), brows: pick(r, BROWS.slice(0, 5)), mouth: pick(r, MOUTHS), facial },
@@ -86,7 +91,7 @@ export function randomLook(seed: number, kit: TeamKit, opts: { number?: number; 
 
 /** The player's own hero look (will become the customisation screen's saved choice). */
 export const HERO_LOOK: Look = {
-  body: 'teen', // the career starts at 16
+  body: { age: 16, muscle: 0.1 }, // the career starts at 16
   skin: '#e0ac69',
   hair: { style: 'quiff', color: '#2b1a10' },
   face: { eyes: 'oval', brows: 'flat', mouth: 'smirk', facial: 'none' },

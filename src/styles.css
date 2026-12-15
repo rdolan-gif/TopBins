@@ -604,7 +604,6 @@ body,
 
 .layer-switch {
   pointer-events: auto;
-  margin-top: auto;
   margin-bottom: 10px;
   display: flex;
   background: rgba(29, 29, 58, 0.85);
@@ -630,4 +629,27 @@ body,
 }
 .layer-switch + .lineup-buttons {
   margin-top: 0;
+}
+
+.growth {
+  pointer-events: auto;
+  margin: auto auto 10px;
+  width: min(100%, 360px);
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  align-items: center;
+  gap: 4px 10px;
+  background: rgba(29, 29, 58, 0.75);
+  border-radius: 14px;
+  padding: 8px 12px;
+  font-weight: 800;
+  font-size: 14px;
+}
+.growth b {
+  color: var(--yellow);
+}
+.growth input[type='range'] {
+  width: 100%;
+  min-height: 32px;
+  accent-color: var(--yellow);
 }

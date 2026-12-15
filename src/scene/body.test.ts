@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { HAIR_STYLES } from '../game/look';
-import { bodyData, BONES, hairGeometry, kitData, PARENT } from './body';
+import { bodyData, BONES, hairGeometry, kitData, PARENT, physiqueSpec } from './body';
+
+const TEEN = { age: 16, muscle: 0.1 };
+const ADULT = { age: 26, muscle: 0.7 };
 
 const closedRatio = (g: import('three').BufferGeometry) => {
   const idx = g.getIndex()!.array;
@@ -29,12 +32,12 @@ describe('layered footballer', () => {
     }
   });
 
-  for (const kind of ['teen', 'adult'] as const) {
+  for (const [kind, ph] of [['teen', TEEN], ['adult', ADULT]] as const) {
     it(`${kind}: one closed skin, kit over it, within a phone budget`, () => {
       const t0 = performance.now();
-      const d = bodyData(kind);
+      const d = bodyData(ph);
       const t1 = performance.now();
-      const k = kitData(kind, { longSleeves: false, gloves: false });
+      const k = kitData(ph, { longSleeves: false, gloves: false });
       const t2 = performance.now();
       const tri = (g: import('three').BufferGeometry) => g.getIndex()!.count / 3;
       console.log(kind, 'body', tri(d.body), 'under-kit', tri(k.bodyUnder), 'kit', tri(k.kit), 'ms body', (t1 - t0).toFixed(0), 'ms kit', (t2 - t1).toFixed(0));
@@ -54,19 +57,29 @@ describe('layered footballer', () => {
   }
 
   it('keeper kit adds gloves', () => {
-    const k = kitData('adult', { longSleeves: true, gloves: true });
+    const k = kitData(ADULT, { longSleeves: true, gloves: true });
     const fam = k.kit.getAttribute('fam');
     let gloves = 0;
     for (let i = 0; i < fam.count; i++) if (fam.getX(i) === 4) gloves++;
     expect(gloves).toBeGreaterThan(50);
   }, 30000);
 
+  it('grows with age and training', () => {
+    const at = (age: number, muscle: number) => physiqueSpec({ age, muscle }).spec;
+    expect(at(22, 0.1).legLen).toBeGreaterThan(at(16, 0.1).legLen); // taller
+    expect(at(22, 0.1).shoulderHalf).toBeGreaterThan(at(16, 0.1).shoulderHalf); // broader
+    expect(at(16, 0.1).headR[1] / at(16, 0.1).shoulderY).toBeGreaterThan(at(22, 0.1).headR[1] / at(22, 0.1).shoulderY); // head relatively smaller
+    expect(at(25, 0.9).muscle).toBeGreaterThan(at(25, 0.2).muscle); // training builds muscle
+    expect(at(37, 0.9).muscle).toBeLessThan(at(28, 0.9).muscle); // and it tails off late on
+    expect(physiqueSpec({ age: 25, muscle: 0.71 }).key).toBe(physiqueSpec({ age: 26, muscle: 0.69 }).key); // shared meshes
+  });
+
   it('every hairstyle builds', () => {
     for (const s of HAIR_STYLES) {
-      const g = hairGeometry('adult', s);
+      const g = hairGeometry(ADULT, s);
       if (s === 'bald') expect(g).toBeNull();
       else expect(g!.getIndex()!.count).toBeGreaterThan(100);
     }
-    expect(hairGeometry('teen', 'beard')!.getIndex()!.count).toBeGreaterThan(100);
+    expect(hairGeometry(TEEN, 'beard')!.getIndex()!.count).toBeGreaterThan(100);
   });
 });
