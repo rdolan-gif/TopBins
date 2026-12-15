@@ -133,12 +133,13 @@ function edge(seed: number, L: number): ShotSetup {
     const from = flat(add(ball, scale(dir, 8.5 + r() * 3)));
     const approach = norm(sub(flat(ball), from));
     const to = sub(flat(ball), scale(approach, 0.9));
-    const speed = 3.3 + 1.8 * L + r() * 0.5;
+    // Paced so you get ~5 s at Sunday League, ~3 s in the Top Flight.
+    const speed = (len(sub(sub(flat(ball), scale(approach, 0.9)), from)) / (5 - 2 * L)) * (0.95 + r() * 0.15);
     movers.push({ role: 'def', from, to, speed, delay: 0, pre: true, block: true, contest: false });
     window = Math.min(window, len(sub(to, from)) / speed);
   }
   s.movers = movers;
-  s.window = Math.max(1.6, window);
+  s.window = Math.max(2.8, window);
   s.runup = 0.3;
   s.aimElev = 9 * DEG;
   s.sweet = { center: 0.6 + (r() * 2 - 1) * 0.06, width: 0.13 - 0.04 * L };
@@ -154,7 +155,7 @@ function oneOnOne(seed: number, L: number): ShotSetup {
   s.title = 'ONE-ON-ONE';
   s.keeper = keeperFor(L, 0, { react: 0.24 - 0.06 * L, reach: 1.05 + 0.07 * L, readNoise: 0.32 - 0.12 * L, spread: 1.25 });
   s.rush = { z0: 1.5, speed: 2.2 + 1.6 * L, stop: 3.2 };
-  const window = 3.4 - 1.0 * L;
+  const window = 5 - 2 * L;
   const lateral = v3(-toGoal.z, 0, toGoal.x);
   const from = flat(add(add(ball, scale(toGoal, -8.5)), scale(lateral, (r() < 0.5 ? -1 : 1) * 1.5)));
   const to = flat(sub(ball, scale(toGoal, 0.9)));
