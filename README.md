@@ -3,3 +3,27 @@
 A 3D, phone-first football career roguelike. Take your chances (free kicks, penalties, corners, open play) with skill-based aim, contact and power, and live your whole career on and off the pitch.
 
 See [DESIGN.md](DESIGN.md) for the full design and build plan.
+
+## Status: Milestone 1, free-kick prototype
+
+- Drag to aim (only the first few metres of the path are previewed), tap the ball widget to choose the contact point (curl, dip, lift, knuckle), hit **STRIKE**, then tap to stop the power meter in the sweet-spot band.
+- Deterministic ball sim (`src/sim/`): gravity, quadratic drag, Magnus force, knuckle wobble, bounce/roll, posts, crossbar, net, a jumping wall and a diving keeper. No React or Three.js in there.
+- Result tiers: miss, saved, post, goal, top bins, screamer (top bins from 26 m+), with slow motion, a swoop camera, net ripple, synth crowd roar, confetti and a replay from behind the goal.
+
+## Develop
+
+```sh
+npm install
+npm run dev        # http://localhost:5173
+npm test           # vitest: physics determinism and behaviour
+npm run build      # GitHub Pages build (base /topbins/)
+npm run build:single  # one self-contained HTML file in dist-single/
+```
+
+Phone-sized smoke run with the preinstalled Playwright (dev server running):
+
+```sh
+NODE_PATH=$(npm root -g) SEED=777 ACT=topbins node scripts/smoke.mjs http://127.0.0.1:5173/ shots
+```
+
+Pushing to `main` deploys to GitHub Pages via `.github/workflows/pages.yml` (Settings → Pages → Source must be "GitHub Actions").

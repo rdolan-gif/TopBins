@@ -1,0 +1,285 @@
+import { useFrame, useThree } from '@react-three/fiber';
+import { useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import { audio } from '../game/audio';
+import { live, RUNUP } from '../game/live';
+import { ballAt } from '../game/playback';
+import { useGame } from '../game/store';
+
+/** Playback speed for the current moment: slow motion around the goal, a beat on woodwork. */
+function timeScaleAt(t: number, goalT: number | null, woodT: number | null, replay: boolean) {
+  let s = replay ? 0.85 : 1;
+  if (goalT !== null) {
+    const a = goalT - 0.5;
+    const b = goalT + 0.35;
+    if (t > a - 0.12 && t < b + 0.3) {
+      const into = THREE.MathUtils.smoothstep(t, a - 0.12, a);
+      const out = 1 - THREE.MathUtils.smoothstep(t, b, b + 0.3);
+      s *= THREE.MathUtils.lerp(1, replay ? 0.22 : 0.28, Math.min(into, out));
+    }
+  }
+  if (woodT !== null && t > woodT - 0.05 && t < woodT + 0.25) s *= 0.35;
+  return s;
+}
+
+/** Advances the game clock, phases, playback and fires audio/FX events. */
+export function Director() {
+  useFrame((_, rawDt) => {
+    const dt = Math.min(rawDt, 1 / 20);
+    live.clock += dt;
+    live.excite += (0.15 - live.excite) * Math.min(1, dt * 0.35);
+    live.shake = Math.max(0, live.shake - dt * 2.5);
+    live.flash = Math.max(0, live.flash - dt * 3);
+    const s = useGame.getState();
+
+    if (s.phase === 'power') {
+      // Ping-pong meter, a little faster as difficulty rises.
+      live.meterT += dt * (1 + s.setup.difficulty * 0.35);
+      const period = 1.15;
+      const x = (live.meterT % period) / period;
+      live.meter = x < 0.5 ? x * 2 : 2 - x * 2;
+      // Ease the ends so the top is reachable but quick in the middle.
+      live.meter = 0.5 - 0.5 * Math.cos(live.meter * Math.PI);
+      return;
+    }
+    if (s.phase === 'runup') {
+      live.runT += dt;
+      if (live.runT >= RUNUP) {
+        audio.kick(s.record?.launch.speed ?? 25);
+        live.shake = Math.max(live.shake, 0.15);
+        s.beginFlight();
+      }
+      return;
+    }
+    const rec = s.record;
+    if (!rec) return;
+    const playing = s.phase === 'flight' || s.phase === 'replay' || (s.phase === 'result' && live.t < rec.duration);
+    if (!playing && s.phase !== 'result') return;
+
+    const replay = s.phase === 'replay';
+    const woodEv = rec.events.find((e) => e.type === 'post' || e.type === 'bar');
+    live.timeScale = timeScaleAt(live.t, rec.result.goalT, woodEv ? woodEv.t : null, replay);
+    const prevT = live.t;
+    live.t = Math.min(rec.duration, live.t + dt * live.timeScale);
+
+    // Events crossing this frame.
+    while (live.evIdx < rec.events.length && rec.events[live.evIdx].t <= live.t) {
+      const e = rec.events[live.evIdx++];
+      if (e.t < prevT - 1e-6 && e.type === 'kick') continue;
+      switch (e.type) {
+        case 'kick':
+          if (replay) audio.kick(e.strength);
+          break;
+        case 'ground':
+          audio.thud(Math.min(8, e.strength * 2));
+          break;
+        case 'post':
+        case 'bar':
+          audio.clang();
+          live.shake = Math.max(live.shake, 0.5);
+          break;
+        case 'wall':
+          audio.thud(e.strength);
+          live.shake = Math.max(live.shake, 0.2);
+          break;
+        case 'keeper':
+          audio.glove();
+          break;
+        case 'net':
+          audio.swish(e.strength);
+          live.netHits.push({ x: e.x, y: e.y, z: e.z, s: e.strength, t0: live.clock });
+          break;
+        case 'sidenet':
+          audio.swish(e.strength * 0.5);
+          live.netHits.push({ x: e.x, y: e.y, z: e.z, s: e.strength * 0.6, t0: live.clock });
+          break;
+        case 'goal':
+          live.shake = Math.max(live.shake, replay ? 0.3 : 0.7);
+          live.flash = replay ? 0 : 1;
+          if (!replay) {
+            const tier = rec.result.tier;
+            const big = tier === 'topbins' || tier === 'screamer';
+            audio.roar(tier === 'screamer' ? 1 : big ? 0.8 : 0.55);
+            live.excite = 1;
+            if (big) live.confettiAt = live.clock;
+          }
+          break;
+      }
+    }
+
+    if (s.phase === 'flight' && !live.revealed && live.t >= rec.result.revealT) {
+      live.revealed = true;
+      const tier = rec.result.tier;
+      if (!rec.result.isGoal) {
+        audio.groan(tier === 'post' || tier === 'saved' ? 0.9 : 0.4);
+        live.excite = tier === 'post' ? 0.6 : 0.35;
+      }
+      s.reveal();
+    }
+
+    if (live.t >= rec.duration) {
+      live.endWait += dt;
+      const cur = useGame.getState();
+      if (cur.phase === 'result' && live.endWait > (rec.result.isGoal ? 0.5 : 0.9)) {
+        if (rec.result.isGoal) cur.startReplay();
+        else cur.toSummary();
+      } else if (cur.phase === 'replay' && live.endWait > 0.6) {
+        cur.toSummary();
+      } else if (cur.phase === 'flight' && !live.revealed) {
+        live.revealed = true;
+        cur.reveal();
+      }
+    }
+  });
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Camera
+
+/** Aim camera: behind the ball, pitched down so the goal sits in the upper third and the ball near the bottom. */
+export function aimCamera(B: { x: number; z: number }, g: { x: number; z: number }, distance: number, aspect: number, pos: THREE.Vector3, look: THREE.Vector3) {
+  const back = 5.2;
+  pos.set(B.x - g.x * back, 2.45, B.z - g.z * back);
+  const pitch = 10 * THREE.MathUtils.DEG2RAD;
+  look.set(pos.x + g.x * Math.cos(pitch) * 20, pos.y - Math.sin(pitch) * 20, pos.z + g.z * Math.cos(pitch) * 20);
+  // Fit ~13 m of width at the goal.
+  const D = distance + back;
+  const hfov = 2 * Math.atan(6.5 / D);
+  const vfov = 2 * Math.atan(Math.tan(hfov / 2) / Math.max(aspect, 0.3));
+  return THREE.MathUtils.clamp(vfov * THREE.MathUtils.RAD2DEG, 34, 62);
+}
+
+export function CameraRig() {
+  const { camera, size } = useThree();
+  const cam = camera as THREE.PerspectiveCamera;
+  const state = useRef({ pos: new THREE.Vector3(0, 3, 40), look: new THREE.Vector3(0, 1, 0), fov: 50, init: false, lastPhase: '' });
+  const ballOut = useMemo(() => [0, 0, 0], []);
+  const tmpPos = useMemo(() => new THREE.Vector3(), []);
+  const tmpLook = useMemo(() => new THREE.Vector3(), []);
+  const aimLook = useMemo(() => new THREE.Vector3(), []);
+
+  useFrame((_, rawDt) => {
+    const dt = Math.min(rawDt, 1 / 20);
+    const s = useGame.getState();
+    const B = s.setup.ball;
+    const g = s.setup.toGoal;
+    const aspect = size.width / size.height;
+    const baseFov = aimCamera(B, g, s.setup.distance, aspect, tmpPos, tmpLook);
+    aimLook.copy(tmpLook);
+    let fov = baseFov;
+    let follow = 6; // smoothing rate
+    const replay = s.phase === 'replay';
+
+    if (s.phase === 'runup') {
+      const u = Math.min(1, live.runT / RUNUP);
+      tmpPos.y -= u * 0.2;
+      fov = baseFov - u * 3;
+    } else if (s.record && (s.phase === 'flight' || s.phase === 'result' || s.phase === 'summary') && !replay) {
+      const rec = s.record;
+      const t = Math.min(live.t, rec.duration);
+      ballAt(rec, t, ballOut);
+      const travelled = Math.hypot(ballOut[0] - B.x, ballOut[2] - B.z);
+      const k = Math.min(1, travelled / s.setup.distance);
+      // Dolly a little and crane up so we look over the wall.
+      tmpPos.x += g.x * k * Math.min(5, s.setup.distance * 0.15);
+      tmpPos.z += g.z * k * Math.min(5, s.setup.distance * 0.15);
+      tmpPos.y += k * 1.4;
+      // Track the ball, but keep the goal in the shot when it flies off.
+      const bx = THREE.MathUtils.clamp(ballOut[0], -7, 7);
+      const by = THREE.MathUtils.clamp(ballOut[1], 0, 4.5);
+      const bz = Math.max(ballOut[2], -1);
+      const w = Math.min(1, k * 1.6);
+      tmpLook.set(
+        THREE.MathUtils.lerp(aimLook.x, bx, w * 0.8),
+        THREE.MathUtils.lerp(aimLook.y, by, w * 0.8),
+        THREE.MathUtils.lerp(aimLook.z, bz, w * 0.8),
+      );
+      fov = baseFov * (1 - 0.12 * k);
+      follow = 5;
+      // Punch in on goals during the slow-mo.
+      const goalT = rec.result.goalT;
+      if (goalT !== null && t > goalT - 0.6) {
+        // Swoop: fly over the wall toward the scoring corner while time slows.
+        const p = THREE.MathUtils.smoothstep(t, goalT - 0.6, goalT - 0.1);
+        const cx = rec.result.crossing?.x ?? 0;
+        const sx = cx * 0.45 + B.x * 0.12;
+        tmpPos.set(
+          THREE.MathUtils.lerp(tmpPos.x, sx, p),
+          THREE.MathUtils.lerp(tmpPos.y, 2.1, p),
+          THREE.MathUtils.lerp(tmpPos.z, 7.5, p),
+        );
+        fov = THREE.MathUtils.lerp(fov, 56, p);
+        tmpLook.set(
+          THREE.MathUtils.lerp(tmpLook.x, bx, p),
+          THREE.MathUtils.lerp(tmpLook.y, Math.max(by, 1.2), p),
+          THREE.MathUtils.lerp(tmpLook.z, Math.max(bz, -0.6), p),
+        );
+        follow = 4 + p * 6;
+      }
+    } else if (replay && s.record) {
+      // Second angle: from behind the goal, looking back up the pitch past the keeper.
+      const rec = s.record;
+      const t = Math.min(live.t, rec.duration);
+      ballAt(rec, t, ballOut);
+      const side = B.x > 0 ? 1 : -1;
+      tmpPos.set(side * 2.4 + (rec.result.crossing?.x ?? 0) * 0.3, 1.6, -7.5);
+      tmpLook.set(ballOut[0], Math.max(0.5, ballOut[1]), ballOut[2]);
+      // TV-style zoom: keep ~9 m of width framed around the ball.
+      const dist = Math.hypot(ballOut[0] - tmpPos.x, ballOut[1] - tmpPos.y, ballOut[2] - tmpPos.z);
+      const hf = 2 * Math.atan(4.5 / Math.max(dist, 0.5));
+      const vf = 2 * Math.atan(Math.tan(hf / 2) / Math.max(aspect, 0.3));
+      fov = THREE.MathUtils.clamp(vf * THREE.MathUtils.RAD2DEG, 18, 75);
+      follow = 10;
+    }
+
+    const st = state.current;
+    const snap = !st.init || (replay && st.lastPhase !== 'replay');
+    st.lastPhase = s.phase;
+    if (snap) {
+      st.pos.copy(tmpPos);
+      st.look.copy(tmpLook);
+      st.fov = fov;
+      st.init = true;
+    }
+    const a = 1 - Math.exp(-dt * follow);
+    st.pos.lerp(tmpPos, a);
+    st.look.lerp(tmpLook, Math.min(1, a * 1.6));
+    st.fov += (fov - st.fov) * (1 - Math.exp(-dt * 7));
+    cam.position.copy(st.pos);
+    if (live.shake > 0) {
+      const k = live.shake * live.shake * 0.12;
+      cam.position.x += (Math.random() - 0.5) * k;
+      cam.position.y += (Math.random() - 0.5) * k;
+    }
+    cam.lookAt(st.look);
+    if (Math.abs(cam.fov - st.fov) > 0.01) {
+      cam.fov = st.fov;
+      cam.updateProjectionMatrix();
+    }
+  });
+  return null;
+}
+
+/** Drops the pixel ratio a notch if the frame rate sags (mid-range phones). */
+export function AdaptiveDpr() {
+  const setDpr = useThree((s) => s.setDpr);
+  const viewportDpr = useThree((s) => s.viewport.dpr);
+  const acc = useRef({ t: 0, n: 0, dpr: 0 });
+  useFrame((_, dt) => {
+    const a = acc.current;
+    if (!a.dpr) a.dpr = viewportDpr;
+    a.t += dt;
+    a.n++;
+    if (a.t >= 1.5) {
+      const fps = a.n / a.t;
+      if (fps < 48 && a.dpr > 1) {
+        a.dpr = Math.max(1, a.dpr - 0.25);
+        setDpr(a.dpr);
+      }
+      a.t = 0;
+      a.n = 0;
+    }
+  });
+  return null;
+}

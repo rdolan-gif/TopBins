@@ -1,0 +1,31 @@
+// Per-frame mutable state shared between the Director, the 3D scene and DOM widgets.
+// Deliberately NOT in Zustand: it changes every frame and must not trigger React renders.
+
+export interface NetHit {
+  x: number;
+  y: number;
+  z: number;
+  s: number;
+  t0: number; // clock time
+}
+
+export const live = {
+  clock: 0, // wall-clock seconds since start
+  meter: 0, // power meter 0..1
+  meterT: 0,
+  runT: 0, // run-up timer
+  t: 0, // playback time into the shot record
+  timeScale: 1,
+  evIdx: 0,
+  revealed: false,
+  endWait: 0,
+  replay: false,
+  shake: 0,
+  excite: 0.15, // crowd excitement 0..1
+  netHits: [] as NetHit[],
+  confettiAt: -1, // clock time confetti burst started
+  flash: 0,
+  aimDirty: true,
+};
+
+export const RUNUP = 0.85;

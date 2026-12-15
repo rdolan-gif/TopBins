@@ -1,0 +1,445 @@
+import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import { live, RUNUP } from '../game/live';
+import { ballAt, keeperAt, wallAt } from '../game/playback';
+import { useGame } from '../game/store';
+import { BALL_R } from '../sim/constants';
+import { previewPath, yawDir } from '../sim/shot';
+import { buildCharacter, HAIRS, HIP_Y, KITS, resetPose, Rig, SKINS } from './character';
+import { ballTexture } from './textures';
+
+// ---------------------------------------------------------------------------
+// Shared helpers
+
+const UP = new THREE.Vector3(0, 1, 0);
+const tmpV = new THREE.Vector3();
+const tmpQ = new THREE.Quaternion();
+
+let shadowTex: THREE.Texture | null = null;
+function blobTexture() {
+  if (shadowTex) return shadowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+  grad.addColorStop(0, 'rgba(0,20,0,0.55)');
+  grad.addColorStop(1, 'rgba(0,20,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  shadowTex = new THREE.CanvasTexture(c);
+  return shadowTex;
+}
+const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+let blobMat: THREE.MeshBasicMaterial | null = null;
+function makeBlob(size: number) {
+  blobMat ??= new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false });
+  const m = new THREE.Mesh(blobGeo, blobMat);
+  m.scale.setScalar(size);
+  m.position.y = 0.015;
+  m.renderOrder = 1;
+  return m;
+}
+
+/** Playback time if the shot is in progress / done, else null (pre-strike). */
+function shotTime(): number | null {
+  const s = useGame.getState();
+  if (!s.record) return null;
+  if (s.phase === 'runup' || s.phase === 'aim' || s.phase === 'power') return null;
+  return Math.min(live.t, s.record.duration);
+}
+
+// ---------------------------------------------------------------------------
+// Ball
+
+export function Ball() {
+  const ref = useRef<THREE.Mesh>(null);
+  const blob = useMemo(() => makeBlob(0.5), []);
+  const tex = useMemo(() => ballTexture(), []);
+  const last = useRef({ t: -1 });
+  const out = useMemo(() => [0, 0, 0], []);
+
+  useFrame(() => {
+    const m = ref.current;
+    if (!m) return;
+    const s = useGame.getState();
+    const t = shotTime();
+    if (t === null || !s.record) {
+      m.position.set(s.setup.ball.x, BALL_R, s.setup.ball.z);
+      last.current.t = -1;
+    } else {
+      ballAt(s.record, t, out);
+      m.position.set(out[0], out[1], out[2]);
+      // Integrate spin for the visual orientation.
+      if (last.current.t >= 0 && t > last.current.t) {
+        const f = Math.min(s.record.frames - 1, Math.floor(t * s.record.fps));
+        const wx = s.record.spin[f * 3];
+        const wy = s.record.spin[f * 3 + 1];
+        const wz = s.record.spin[f * 3 + 2];
+        const w = Math.hypot(wx, wy, wz);
+        if (w > 1e-3) {
+          tmpV.set(wx / w, wy / w, wz / w);
+          tmpQ.setFromAxisAngle(tmpV, w * (t - last.current.t));
+          m.quaternion.premultiply(tmpQ);
+        }
+      }
+      last.current.t = t;
+    }
+    blob.position.set(m.position.x, 0.015, m.position.z);
+    const h = m.position.y;
+    blob.scale.setScalar(0.45 + h * 0.12);
+    (blob.material as THREE.MeshBasicMaterial).opacity = Math.max(0.15, 1 - h * 0.12);
+  });
+
+  return (
+    <group>
+      <mesh ref={ref}>
+        <sphereGeometry args={[BALL_R, 18, 14]} />
+        <meshToonMaterial map={tex} />
+      </mesh>
+      <primitive object={blob} />
+    </group>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Aim preview: the first few metres only.
+
+export function AimPreview() {
+  const N = 12;
+  const mesh = useMemo(() => {
+    const geo = new THREE.SphereGeometry(0.06, 8, 6);
+    const mat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false });
+    const m = new THREE.InstancedMesh(geo, mat, N);
+    m.frustumCulled = false;
+    m.renderOrder = 2;
+    return m;
+  }, []);
+  const tmp = useMemo(() => new THREE.Matrix4(), []);
+
+  useFrame(() => {
+    const s = useGame.getState();
+    const show = s.phase === 'aim' || s.phase === 'power';
+    mesh.visible = show;
+    if (!show) return;
+    if (live.aimDirty) {
+      live.aimDirty = false;
+      const pts = previewPath(s.setup, { yaw: s.yaw, elev: s.elev, contact: s.contact, power: s.setup.sweet.center }, 7.5, N);
+      for (let i = 0; i < N; i++) {
+        const p = pts[i] ?? pts[pts.length - 1];
+        const sc = 1 - (i / N) * 0.6;
+        tmp.makeScale(sc, sc, sc).setPosition(p.x, p.y, p.z);
+        mesh.setMatrixAt(i, tmp);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    (mesh.material as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(live.clock * 6) * 0.25;
+  });
+  return <primitive object={mesh} />;
+}
+
+// ---------------------------------------------------------------------------
+// Taker
+
+const smooth = (x: number) => x * x * (3 - 2 * x);
+
+function poseRun(r: Rig, u: number, kickPhase: number) {
+  // u: 0..1 through the run-up. kickPhase: 0..1 over the final wind-up.
+  const ph = u * Math.PI * 2 * 2.6;
+  const s = Math.sin(ph);
+  const amp = 0.75 * (1 - kickPhase);
+  r.legL.rotation.x = s * amp;
+  r.legR.rotation.x = -s * amp;
+  r.kneeL.rotation.x = Math.max(0, s) * 1.2 * (1 - kickPhase) + 0.1;
+  r.kneeR.rotation.x = Math.max(0, -s) * 1.2 * (1 - kickPhase) + 0.1;
+  r.armL.rotation.x = -s * 0.7 * (1 - kickPhase);
+  r.armR.rotation.x = s * 0.7 * (1 - kickPhase);
+  r.elbowL.rotation.x = -0.9;
+  r.elbowR.rotation.x = -0.9;
+  r.torso.rotation.x = 0.18 * (1 - kickPhase) - 0.12 * kickPhase;
+  r.hips.position.y = HIP_Y - 0.04 + Math.abs(Math.cos(ph)) * 0.06;
+  if (kickPhase > 0) {
+    // Plant left, draw the right leg back, arms out for balance.
+    const k = smooth(kickPhase);
+    r.legL.rotation.x = -0.15 * k;
+    r.kneeL.rotation.x = 0.25 * k;
+    r.legR.rotation.x = 1.0 * k;
+    r.kneeR.rotation.x = 1.7 * k;
+    r.armL.rotation.z = 1.1 * k;
+    r.armR.rotation.z = -0.7 * k;
+    r.torso.rotation.z = 0.15 * k;
+  }
+}
+
+function poseStrike(r: Rig, ft: number) {
+  // Follow-through after contact (ft seconds after the strike).
+  const a = Math.min(1, ft / 0.14);
+  const back = Math.max(0, Math.min(1, (ft - 0.35) / 0.7));
+  r.legL.rotation.x = -0.15;
+  r.kneeL.rotation.x = 0.3;
+  r.legR.rotation.x = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.0, -1.35, smooth(a)), 0, smooth(back));
+  r.kneeR.rotation.x = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.7, 0.15, a), 0.1, back);
+  r.armL.rotation.z = THREE.MathUtils.lerp(1.1, 0.2, back);
+  r.armR.rotation.z = THREE.MathUtils.lerp(-0.9, -0.2, back);
+  r.torso.rotation.x = THREE.MathUtils.lerp(-0.22, 0.05, back);
+  r.torso.rotation.z = THREE.MathUtils.lerp(0.18, 0, back);
+  r.hips.position.y = HIP_Y - 0.03 + (1 - back) * 0.05 * a;
+}
+
+export function Taker() {
+  const rig = useMemo(() => buildCharacter(KITS.home), []);
+  const blob = useMemo(() => makeBlob(1.1), []);
+  useFrame(() => {
+    const s = useGame.getState();
+    const B = s.setup.ball;
+    const f = yawDir(s.setup.toGoal, s.yaw);
+    const right = new THREE.Vector3(-f.z, 0, f.x);
+    const fv = new THREE.Vector3(f.x, 0, f.z);
+    const start = new THREE.Vector3(B.x, 0, B.z).addScaledVector(fv, -2.3).addScaledVector(right, -1.25);
+    const plant = new THREE.Vector3(B.x, 0, B.z).addScaledVector(fv, -0.32).addScaledVector(right, -0.3);
+    resetPose(rig);
+    let pos = start;
+    let face = new THREE.Vector3(B.x - start.x, 0, B.z - start.z).normalize();
+    if (s.phase === 'aim' || s.phase === 'power') {
+      const breathe = Math.sin(live.clock * 2.2) * 0.012;
+      rig.hips.position.y = HIP_Y + breathe - (s.phase === 'power' ? 0.06 : 0);
+      rig.torso.rotation.x = s.phase === 'power' ? 0.25 : 0.05;
+      rig.armL.rotation.z = 0.12;
+      rig.armR.rotation.z = -0.12;
+      rig.kneeL.rotation.x = rig.kneeR.rotation.x = s.phase === 'power' ? 0.35 : 0.05;
+      rig.legL.rotation.x = rig.legR.rotation.x = s.phase === 'power' ? -0.2 : 0;
+    } else if (s.phase === 'runup') {
+      const u = Math.min(1, live.runT / RUNUP);
+      const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+      pos = start.clone().lerp(plant, e);
+      face = face.lerp(fv, smooth(Math.max(0, (u - 0.5) / 0.5))).normalize();
+      poseRun(rig, u, Math.max(0, (u - 0.68) / 0.32));
+    } else {
+      const ft = live.t;
+      pos = plant.clone().addScaledVector(fv, Math.min(0.5, ft * 0.6));
+      face = fv;
+      poseStrike(rig, ft);
+    }
+    rig.root.position.copy(pos);
+    rig.root.rotation.y = Math.atan2(face.x, face.z);
+    blob.position.set(pos.x, 0.015, pos.z);
+  });
+  return (
+    <group>
+      <primitive object={rig.root} />
+      <primitive object={blob} />
+    </group>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Wall
+
+export function Wall() {
+  const kickNo = useGame((s) => s.kickNo);
+  const setup = useGame((s) => s.setup);
+  const rigs = useMemo(() => {
+    return setup.wall.players.map((_, i) =>
+      buildCharacter({ ...KITS.away, skin: SKINS[(i * 3 + setup.seed) % SKINS.length], hair: HAIRS[(i * 5 + setup.seed) % HAIRS.length] }),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kickNo, setup]);
+  const blobs = useMemo(() => rigs.map(() => makeBlob(1)), [rigs]);
+  useEffect(() => () => void 0, [rigs]);
+
+  useFrame(() => {
+    const s = useGame.getState();
+    const t = shotTime();
+    const h = t === null || !s.record ? 0 : wallAt(s.record, t);
+    const w = s.setup.wall;
+    const k = Math.min(1, h / Math.max(0.01, w.jumpH));
+    rigs.forEach((r, i) => {
+      const p = w.players[i];
+      resetPose(r);
+      r.root.position.set(p.x, h, p.z);
+      r.root.rotation.y = Math.atan2(-w.fwd.x, -w.fwd.z);
+      // Hands protecting, knees tucking as they jump.
+      r.armL.rotation.set(-0.35, 0, -0.32);
+      r.armR.rotation.set(-0.35, 0, 0.32);
+      r.elbowL.rotation.x = -0.5;
+      r.elbowR.rotation.x = -0.5;
+      r.legL.rotation.x = r.legR.rotation.x = -0.35 * k;
+      r.kneeL.rotation.x = r.kneeR.rotation.x = 0.7 * k;
+      if (t === null) {
+        r.hips.position.y = HIP_Y + Math.sin(live.clock * 3 + i * 1.7) * 0.01;
+        r.head.rotation.y = Math.sin(live.clock * 0.7 + i) * 0.15;
+      }
+      blobs[i].position.set(p.x, 0.015, p.z);
+      blobs[i].scale.setScalar(0.9 - h * 0.6);
+    });
+  });
+  return (
+    <group>
+      {rigs.map((r, i) => (
+        <group key={i}>
+          <primitive object={r.root} />
+          <primitive object={blobs[i]} />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Keeper
+
+export function Keeper() {
+  const rig = useMemo(() => buildCharacter(KITS.keeper), []);
+  const blob = useMemo(() => makeBlob(1.3), []);
+  const k = useMemo(() => new Array(8).fill(0), []);
+  const ballOut = useMemo(() => [0, 0, 0], []);
+
+  useFrame(() => {
+    const s = useGame.getState();
+    const t = shotTime();
+    const ks = s.setup.keeper;
+    resetPose(rig);
+    rig.root.quaternion.identity();
+    rig.root.scale.setScalar(1);
+    let mode = 0;
+    let p = 0;
+    if (t !== null && s.record) {
+      keeperAt(s.record, t, k);
+      mode = k[7];
+      p = k[6];
+    } else {
+      // Pre-strike: shuffle on the line, settling during the run-up.
+      const settle = s.phase === 'runup' ? Math.max(0, 1 - live.runT / (RUNUP * 0.8)) : 1;
+      k[0] = ks.x0 + Math.sin(live.clock * 1.6) * 0.18 * settle;
+      k[1] = 0;
+      k[2] = ks.z;
+      k[3] = k[0];
+      k[4] = 1.9;
+      k[5] = ks.z;
+    }
+    const F = new THREE.Vector3(k[0], k[1], k[2]);
+    const H = new THREE.Vector3(k[3], k[4], k[5]);
+    const A = H.clone().sub(F);
+    const L = A.length();
+    if (mode === 1 && L > 1.5) {
+      // Full-stretch dive: body along feet -> hands, arms overhead.
+      const e = Math.min(1, p * 1.8);
+      tmpQ.setFromUnitVectors(UP, A.clone().normalize());
+      rig.root.position.copy(F);
+      rig.root.quaternion.slerpQuaternions(new THREE.Quaternion(), tmpQ, Math.min(1, p * 2.5));
+      rig.root.scale.set(1, THREE.MathUtils.clamp(L / 2.1, 0.85, 1.1), 1);
+      rig.armL.rotation.z = (Math.PI - 0.2) * e;
+      rig.armR.rotation.z = -(Math.PI - 0.2) * e;
+      rig.legL.rotation.z = 0.12;
+      rig.legR.rotation.z = -0.12;
+      rig.kneeL.rotation.x = 0.3 * (1 - e);
+      rig.kneeR.rotation.x = 0.3 * (1 - e);
+    } else {
+      rig.root.position.copy(F);
+      // Ready stance.
+      rig.hips.position.y = HIP_Y - 0.1;
+      rig.legL.rotation.set(-0.35, 0, 0.18);
+      rig.legR.rotation.set(-0.35, 0, -0.18);
+      rig.kneeL.rotation.x = rig.kneeR.rotation.x = 0.65;
+      rig.torso.rotation.x = 0.3;
+      rig.armL.rotation.set(-0.5, 0, 0.55);
+      rig.armR.rotation.set(-0.5, 0, -0.55);
+      rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.6;
+      if (mode === 1) {
+        // Short reach / catch: arms toward the hands target.
+        const reach = Math.atan2(H.y - (F.y + 1.4), Math.max(0.2, Math.abs(H.x - F.x)));
+        rig.armL.rotation.set(-1.4 - reach, 0, 0.2);
+        rig.armR.rotation.set(-1.4 - reach, 0, -0.2);
+        rig.hips.position.y = HIP_Y - 0.05;
+        rig.torso.rotation.x = 0.1;
+      }
+      if (t !== null && s.record) {
+        ballAt(s.record, t, ballOut);
+        rig.head.rotation.y = THREE.MathUtils.clamp(Math.atan2(ballOut[0] - F.x, ballOut[2] - F.z), -1, 1);
+      }
+    }
+    blob.position.set((F.x + H.x) / 2, 0.015, F.z);
+    blob.scale.set(1.1 + Math.abs(A.x) * 0.6, 1, 1.1);
+  });
+  return (
+    <group>
+      <primitive object={rig.root} />
+      <primitive object={blob} />
+    </group>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Ball trail: sampled straight from the deterministic record, so it is
+// identical live and in the replay and keeps its length in slow motion.
+
+export function BallTrail() {
+  const N = 26;
+  const SPAN = 0.32; // seconds of history
+  const { mesh, pos, col } = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(N * 2 * 3);
+    const col = new Float32Array(N * 2 * 4);
+    const idx: number[] = [];
+    for (let i = 0; i < N - 1; i++) {
+      const a = i * 2;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    geo.setIndex(idx);
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
+    const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 3;
+    return { mesh, pos, col };
+  }, []);
+  const p = useMemo(() => [0, 0, 0], []);
+  const q = useMemo(() => [0, 0, 0], []);
+  const a = useMemo(() => new THREE.Vector3(), []);
+  const d = useMemo(() => new THREE.Vector3(), []);
+  const side = useMemo(() => new THREE.Vector3(), []);
+  const toCam = useMemo(() => new THREE.Vector3(), []);
+
+  useFrame(({ camera }) => {
+    const s = useGame.getState();
+    const t = shotTime();
+    if (t === null || !s.record || t <= 0.01) {
+      mesh.visible = false;
+      return;
+    }
+    mesh.visible = true;
+    const rec = s.record;
+    const tier = rec.result.tier;
+    const hot = tier === 'topbins' || tier === 'screamer';
+    // Fade the trail once the ball is dying.
+    const fade = Math.max(0, Math.min(1, (rec.launch.speed - 8) / 10)) * Math.max(0, 1 - Math.max(0, t - (rec.result.goalT ?? rec.result.revealT)) * 2);
+    for (let i = 0; i < N; i++) {
+      const ti = Math.max(0, t - (i / (N - 1)) * SPAN);
+      ballAt(rec, ti, p);
+      ballAt(rec, Math.max(0, ti - 0.01), q);
+      a.set(p[0], p[1], p[2]);
+      d.set(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+      toCam.copy(camera.position).sub(a);
+      side.crossVectors(d, toCam).normalize();
+      const w = 0.09 * (1 - i / N);
+      pos[i * 6] = a.x + side.x * w;
+      pos[i * 6 + 1] = a.y + side.y * w;
+      pos[i * 6 + 2] = a.z + side.z * w;
+      pos[i * 6 + 3] = a.x - side.x * w;
+      pos[i * 6 + 4] = a.y - side.y * w;
+      pos[i * 6 + 5] = a.z - side.z * w;
+      const alpha = (1 - i / N) * 0.75 * fade;
+      for (let k = 0; k < 2; k++) {
+        const o = (i * 2 + k) * 4;
+        col[o] = 1;
+        col[o + 1] = hot ? 0.95 - (i / N) * 0.6 : 1;
+        col[o + 2] = hot ? 0.6 - (i / N) * 0.5 : 1;
+        col[o + 3] = alpha;
+      }
+    }
+    mesh.geometry.attributes.position.needsUpdate = true;
+    mesh.geometry.attributes.color.needsUpdate = true;
+  });
+  return <primitive object={mesh} />;
+}

@@ -1,0 +1,27 @@
+import { AimPreview, Ball, BallTrail, Keeper, Taker, Wall } from './Actors';
+import { Confetti } from './Confetti';
+import { AdaptiveDpr, CameraRig, Director } from './Director';
+import { Goal } from './Goal';
+import { Stadium } from './Stadium';
+
+export function GameScene() {
+  return (
+    <>
+      <hemisphereLight args={['#dff1ff', '#3d8a3a', 1.35]} />
+      <directionalLight position={[-12, 25, 18]} intensity={2.1} color="#fff6e0" />
+      <fog attach="fog" args={['#cfeaff', 70, 190]} />
+      <Stadium />
+      <Goal />
+      <Wall />
+      <Keeper />
+      <Taker />
+      <Ball />
+      <BallTrail />
+      <AimPreview />
+      <Confetti />
+      <Director />
+      <CameraRig />
+      <AdaptiveDpr />
+    </>
+  );
+}

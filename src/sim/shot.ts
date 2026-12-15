@@ -389,6 +389,7 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
   let wood = false;
   let woodT = -1;
   let hitWall = false;
+  let wallT = -1;
   let lineT = -1;
   let grounds = 0;
   let netEvents = 0;
@@ -436,6 +437,7 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
     const wh = collideWall(b, setup.wall, wallHeight(setup.wall, t));
     if (wh > 0.5 && debounce('wall')) {
       ev(t, 'wall', b.p, wh);
+      if (!hitWall) wallT = t;
       hitWall = true;
     }
 
@@ -476,6 +478,7 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
     if (goalT === null) {
       if (b.p.z < -0.5 && !inside) endT = Math.min(endT, t + 0.7);
       if (keeperTouched) endT = Math.min(endT, firstKeeperT + 1.6);
+      if (hitWall && b.v.z > -3) endT = Math.min(endT, wallT + 1.3);
       if (b.p.y <= BALL_R + 1e-3 && Math.hypot(b.v.x, b.v.z) < 0.4) endT = Math.min(endT, t + 0.3);
       if (b.p.z > 48 || Math.abs(b.p.x) > 40) endT = Math.min(endT, t);
     }
@@ -508,14 +511,16 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
   }
   const goalSaveT = firstKeeperT >= 0 ? firstKeeperT : -1;
   const revealT = isGoal
-    ? (goalT as number)
+    ? (goalT as number) + 0.3
     : tier === 'saved'
       ? goalSaveT + 0.35
       : tier === 'post'
         ? woodT + 0.35
         : lineT >= 0
           ? Math.min(t, lineT + 0.3)
-          : Math.max(0.5, t - 0.3);
+          : hitWall
+            ? wallT + 0.6
+            : Math.max(0.5, t - 0.3);
 
   let points = POINTS[tier];
   if (isGoal) {
