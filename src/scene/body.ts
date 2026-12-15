@@ -313,7 +313,7 @@ function garments(sk: Skeleton, ms: Muscle[], opt: KitOptions): Garment[] {
   const shirtTags = ['rib', 'pec', 'lat', 'trap', 'abs', 'waist', 'deltoid', 'humerus', 'biceps', 'triceps'];
   if (opt.longSleeves) shirtTags.push('forearm', 'forearm2');
   const shirtBase = blend(pick(ms, shirtTags), 1.6);
-  const neckR = 0.04 + 0.012 * s.muscle + 0.016;
+  const neckR = 0.04 + 0.012 * s.muscle + 0.007; // snug crew neck
   out.push({
     id: GARMENT.shirt,
     lo: [-reach, ly - 0.08, -0.2],

@@ -2,6 +2,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { HERO_LOOK, Look, Physique, randomLook, TEAM_KITS } from '../game/look';
+import { useProfile } from '../game/profile';
 import { buildCharacter, disposeRig, Layer, resetPose, setLayer } from './character';
 import { toon } from './textures';
 
@@ -30,7 +31,8 @@ function Squad({ seed, turn, layer, hero }: { seed: number; turn: number; layer:
       return buildCharacter(look);
     });
   }, [seed]);
-  const heroRig = useMemo(() => buildCharacter({ ...HERO_LOOK, body: hero }), [hero]);
+  const mine = useProfile((s) => s.look);
+  const heroRig = useMemo(() => buildCharacter({ ...mine, body: hero }), [mine, hero]);
   const rigs = useMemo(() => others.map((r, i) => (i === HERO_SLOT ? heroRig : r!)), [others, heroRig]);
   useEffect(() => () => others.forEach((r) => r && disposeRig(r)), [others]);
   useEffect(() => () => disposeRig(heroRig), [heroRig]);

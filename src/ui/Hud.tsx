@@ -184,6 +184,9 @@ function TopBar() {
       >
         {muted ? '🔇' : '🔊'}
       </button>
+      <a className="locker-link" href="#locker">
+        Locker
+      </a>
     </div>
   );
 }

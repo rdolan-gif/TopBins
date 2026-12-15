@@ -6,7 +6,8 @@ import { ballAt, keeperAt, wallAt } from '../game/playback';
 import { useGame } from '../game/store';
 import { BALL_R } from '../sim/constants';
 import { previewPath, yawDir } from '../sim/shot';
-import { HERO_LOOK, randomLook, TEAM_KITS } from '../game/look';
+import { randomLook, TEAM_KITS } from '../game/look';
+import { useProfile } from '../game/profile';
 import { buildCharacter, disposeRig, resetPose, Rig } from './character';
 import { ballTexture } from './textures';
 
@@ -255,7 +256,9 @@ function poseStrike(r: Rig, ft: number) {
 }
 
 export function Taker() {
-  const rig = useMemo(() => buildCharacter(HERO_LOOK), []);
+  const look = useProfile((s) => s.look);
+  const rig = useMemo(() => buildCharacter(look), [look]);
+  useEffect(() => () => disposeRig(rig), [rig]);
   const blob = useMemo(() => makeBlob(1.1), []);
   useFrame(() => {
     const s = useGame.getState();

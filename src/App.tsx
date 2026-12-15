@@ -1,6 +1,7 @@
 import { Canvas } from '@react-three/fiber';
 import { useEffect, useState } from 'react';
 import { Lineup } from './scene/Lineup';
+import { Locker } from './scene/Locker';
 import { GameScene } from './scene/GameScene';
 import { Hud } from './ui/Hud';
 
@@ -12,6 +13,7 @@ export default function App() {
     return () => window.removeEventListener('hashchange', on);
   }, []);
   if (hash === '#lineup') return <Lineup />;
+  if (hash === '#locker') return <Locker />;
   return (
     <div className="app">
       <div className="stage">

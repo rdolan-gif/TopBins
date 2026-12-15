@@ -72,10 +72,10 @@ const BROW_Y = 0.054;
 const MOUTH_Y = -0.088;
 const EYE_X = 0.057;
 
-function drawFace(g: CanvasRenderingContext2D, look: Look) {
+function drawFace(g: CanvasRenderingContext2D, look: Look, clear = true) {
   const { eyes, brows, mouth, facial } = look.face;
   const hair = look.hair.color;
-  g.clearRect(0, 0, FW, FH);
+  if (clear) g.clearRect(0, 0, FW, FH);
   g.lineCap = 'round';
   if (facial === 'stubble') {
     g.fillStyle = hair;
@@ -189,6 +189,27 @@ function drawFace(g: CanvasRenderingContext2D, look: Look) {
   }
 }
 
+const thumbCache = new Map<string, string>();
+/** A small picture of a face recipe (for locker-room option buttons). */
+export function faceThumbnail(look: Look): string {
+  const key = `${faceKey(look)}|${look.skin}`;
+  let url = thumbCache.get(key);
+  if (!url) {
+    const c = document.createElement('canvas');
+    c.width = FW;
+    c.height = FH;
+    const g = c.getContext('2d')!;
+    g.fillStyle = look.skin;
+    g.beginPath();
+    g.ellipse(FW / 2, FH * 0.52, FW * 0.47, FH * 0.47, 0, 0, Math.PI * 2);
+    g.fill();
+    drawFace(g, look, false);
+    url = c.toDataURL();
+    thumbCache.set(key, url);
+  }
+  return url;
+}
+
 const faceKey = (l: Look) => `f|${l.face.eyes}|${l.face.brows}|${l.face.mouth}|${l.face.facial}|${l.hair.color}`;
 
 function numberTex(n: number, color: string, outline: string) {
@@ -284,7 +305,7 @@ function kitMaterial(look: Look, longSleeves: boolean, cloth: ClothState) {
   const k = look.kit;
   const col = (c: string) => new THREE.Color(c);
   const sleeveLen = longSleeves ? s.upperArm + s.foreArm - 0.02 : 0.135;
-  const neckR = 0.04 + 0.012 * s.muscle + 0.016;
+  const neckR = 0.04 + 0.012 * s.muscle + 0.007;
   return shaderMaterial(
     {
       uShirt: { value: col(k.primary) },
@@ -342,7 +363,7 @@ vec3 base(vec3 p, float fam) {
     float t = dot(vec2(abs(p.x) - uArm.x, p.y - uArm.y), uArmDir);
     bool onArm = abs(p.x) > uArm.x - 0.03;
     if (onArm && t > uArm.z - 0.025) return uSecond;               // cuffs
-    if (p.y > uArm.y - 0.09 && length(p.xz + vec2(0.0, 0.008)) < uArm.w + 0.022) return uSecond; // collar
+    if (p.y > uArm.y - 0.04 && length(p.xz + vec2(0.0, 0.008)) < uArm.w + 0.014) return uSecond; // collar
     if (onArm && t > 0.02 && uPattern == 5) return uSecond;        // contrast sleeves
     return shirtAt(p);
   }
@@ -356,7 +377,7 @@ vec3 base(vec3 p, float fam) {
   return uGlove;
 }
 vec3 paint(vec3 p, float fam) { return base(p, fam) * cloth(p, fam); }`,
-    'kit-v4',
+    'kit-v5',
     {
       // Cloth motion: hems and sleeves lag behind the body and flutter when running.
       head: 'uniform vec3 uSway; uniform float uFlutter; uniform float uTime; uniform vec4 uArmV; uniform vec2 uArmDirV; uniform float uLyV;',

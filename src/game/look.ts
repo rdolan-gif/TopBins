@@ -47,7 +47,7 @@ export interface Look {
 export const SKIN_TONES = ['#ffdbac', '#f1c27d', '#e0ac69', '#c68642', '#a86b3c', '#8d5524', '#5c3a1e'];
 export const HAIR_COLORS = ['#111111', '#2b1a10', '#4a2c17', '#7a4b22', '#a0522d', '#d9a441', '#3b2f2f', '#e8e0d0'];
 const DYED = ['#f5e663', '#3fd46a', '#ff4d6d', '#3a8bff', '#f2f2f2'];
-const BOOTS = [
+export const BOOT_STYLES = [
   { base: '#111111', accent: '#ffffff', sole: '#ff3d6e' },
   { base: '#ffcc00', accent: '#1d1d3a', sole: '#1d1d3a' },
   { base: '#ffffff', accent: '#ff3d6e', sole: '#c9ced8' },
@@ -83,7 +83,7 @@ export function randomLook(seed: number, kit: TeamKit, opts: { number?: number; 
     hair: { style, color },
     face: { eyes: pick(r, EYES), brows: pick(r, BROWS.slice(0, 5)), mouth: pick(r, MOUTHS), facial },
     kit: { ...kit, number: opts.number ?? (opts.keeper ? 1 : 2 + Math.floor(r() * 24)) },
-    boots: pick(r, BOOTS),
+    boots: pick(r, BOOT_STYLES),
     gloves: opts.keeper ? pick(r, ['#ffffff', '#ff3d6e', '#ffcc00', '#2e7cff']) : undefined,
     build: { h: 0.96 + r() * 0.08, w: 0.94 + r() * 0.12 },
   };
