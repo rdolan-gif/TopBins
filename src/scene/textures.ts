@@ -164,6 +164,19 @@ export function fanTexture() {
   return t;
 }
 
+/** Soft, smooth ramp for rounded characters: a matte vinyl look with a lifted shadow side. */
+let softRamp: THREE.DataTexture | null = null;
+export function softGradient() {
+  if (softRamp) return softRamp;
+  const v = [150, 185, 215, 238, 252, 255];
+  const d = new Uint8Array(v.flatMap((x) => [x, x, x, 255]));
+  softRamp = new THREE.DataTexture(d, v.length, 1, THREE.RGBAFormat);
+  softRamp.minFilter = THREE.LinearFilter;
+  softRamp.magFilter = THREE.LinearFilter;
+  softRamp.needsUpdate = true;
+  return softRamp;
+}
+
 /** 3-step ramp for MeshToonMaterial. */
 let toonRamp: THREE.DataTexture | null = null;
 export function toonGradient() {

@@ -4,7 +4,7 @@
 import { rng } from '../sim/math';
 
 export const HAIR_STYLES = ['bald', 'buzz', 'crop', 'fringe', 'quiff', 'mohawk', 'afro', 'spikes', 'long', 'bun', 'curtains'] as const;
-export const EYES = ['block', 'round', 'narrow', 'happy', 'wide'] as const;
+export const EYES = ['oval', 'dot', 'narrow', 'happy', 'sleepy'] as const;
 export const BROWS = ['flat', 'angry', 'worried', 'thick', 'arched', 'none'] as const;
 export const MOUTHS = ['line', 'smile', 'grin', 'frown', 'smirk', 'o'] as const;
 export const FACIAL = ['none', 'stubble', 'moustache', 'goatee', 'beard'] as const;
@@ -27,7 +27,10 @@ export interface TeamKit {
   numberColor: string;
 }
 
+export type BodyKind = 'teen' | 'adult';
+
 export interface Look {
+  body: BodyKind;
   skin: string;
   hair: { style: HairStyle; color: string };
   face: { eyes: Eyes; brows: Brows; mouth: Mouth; facial: Facial };
@@ -61,7 +64,7 @@ export const TEAM_KITS = {
 const pick = <T,>(r: () => number, arr: readonly T[]) => arr[Math.floor(r() * arr.length) % arr.length];
 
 /** A random, deterministic look for a generated player. */
-export function randomLook(seed: number, kit: TeamKit, opts: { number?: number; keeper?: boolean } = {}): Look {
+export function randomLook(seed: number, kit: TeamKit, opts: { number?: number; keeper?: boolean; body?: BodyKind } = {}): Look {
   const r = rng(seed * 2654435761 + 17);
   const skin = pick(r, SKIN_TONES);
   const darkSkin = SKIN_TONES.indexOf(skin) >= 4;
@@ -70,21 +73,23 @@ export function randomLook(seed: number, kit: TeamKit, opts: { number?: number; 
   if (darkSkin && r() < 0.7) color = pick(r, ['#111111', '#2b1a10', '#1b1410']);
   const facial = r() < 0.55 ? 'none' : pick(r, FACIAL);
   return {
+    body: opts.body ?? 'adult',
     skin,
     hair: { style, color },
     face: { eyes: pick(r, EYES), brows: pick(r, BROWS.slice(0, 5)), mouth: pick(r, MOUTHS), facial },
     kit: { ...kit, number: opts.number ?? (opts.keeper ? 1 : 2 + Math.floor(r() * 24)) },
     boots: pick(r, BOOTS),
     gloves: opts.keeper ? pick(r, ['#ffffff', '#ff3d6e', '#ffcc00', '#2e7cff']) : undefined,
-    build: { h: 0.95 + r() * 0.1, w: 0.92 + r() * 0.16 },
+    build: { h: 0.96 + r() * 0.08, w: 0.94 + r() * 0.12 },
   };
 }
 
 /** The player's own hero look (will become the customisation screen's saved choice). */
 export const HERO_LOOK: Look = {
+  body: 'teen', // the career starts at 16
   skin: '#e0ac69',
   hair: { style: 'quiff', color: '#2b1a10' },
-  face: { eyes: 'block', brows: 'thick', mouth: 'smirk', facial: 'stubble' },
+  face: { eyes: 'oval', brows: 'flat', mouth: 'smirk', facial: 'none' },
   kit: { ...TEAM_KITS.home, number: 10 },
   boots: { base: '#ffcc00', accent: '#1d1d3a', sole: '#1d1d3a' },
   build: { h: 1, w: 1 },

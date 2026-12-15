@@ -7,7 +7,7 @@ import { useGame } from '../game/store';
 import { BALL_R } from '../sim/constants';
 import { previewPath, yawDir } from '../sim/shot';
 import { HERO_LOOK, randomLook, TEAM_KITS } from '../game/look';
-import { buildCharacter, disposeRig, HIP_Y, resetPose, Rig } from './character';
+import { buildCharacter, disposeRig, resetPose, Rig } from './character';
 import { ballTexture } from './textures';
 
 // ---------------------------------------------------------------------------
@@ -190,7 +190,7 @@ function poseRun(r: Rig, u: number, kickPhase: number) {
   r.elbowL.rotation.x = -0.9;
   r.elbowR.rotation.x = -0.9;
   r.torso.rotation.x = 0.18 * (1 - kickPhase) - 0.12 * kickPhase;
-  r.hips.position.y = HIP_Y - 0.04 + Math.abs(Math.cos(ph)) * 0.06;
+  r.hips.position.y = r.hipY - 0.04 + Math.abs(Math.cos(ph)) * 0.06;
   if (kickPhase > 0) {
     // Plant left, draw the right leg back, arms out for balance.
     const k = smooth(kickPhase);
@@ -216,7 +216,7 @@ function poseStrike(r: Rig, ft: number) {
   r.armR.rotation.z = THREE.MathUtils.lerp(-0.9, -0.2, back);
   r.torso.rotation.x = THREE.MathUtils.lerp(-0.22, 0.05, back);
   r.torso.rotation.z = THREE.MathUtils.lerp(0.18, 0, back);
-  r.hips.position.y = HIP_Y - 0.03 + (1 - back) * 0.05 * a;
+  r.hips.position.y = r.hipY - 0.03 + (1 - back) * 0.05 * a;
 }
 
 export function Taker() {
@@ -235,7 +235,7 @@ export function Taker() {
     let face = new THREE.Vector3(B.x - start.x, 0, B.z - start.z).normalize();
     if (s.phase === 'aim' || s.phase === 'power') {
       const breathe = Math.sin(live.clock * 2.2) * 0.012;
-      rig.hips.position.y = HIP_Y + breathe - (s.phase === 'power' ? 0.06 : 0);
+      rig.hips.position.y = rig.hipY + breathe - (s.phase === 'power' ? 0.06 : 0);
       rig.torso.rotation.x = s.phase === 'power' ? 0.25 : 0.05;
       rig.armL.rotation.z = 0.12;
       rig.armR.rotation.z = -0.12;
@@ -306,12 +306,12 @@ export function Wall() {
         r.torso.rotation.y = 0.55 * f;
         r.head.rotation.y = 0.7 * f;
         r.head.rotation.x = 0.3 * f;
-        r.hips.position.y = HIP_Y - 0.06 * f;
+        r.hips.position.y = r.hipY - 0.06 * f;
         r.kneeL.rotation.x = r.kneeR.rotation.x = 0.25 * f;
         r.legL.rotation.x = r.legR.rotation.x = -0.12 * f;
       }
       if (t === null) {
-        r.hips.position.y = HIP_Y + Math.sin(live.clock * 3 + i * 1.7) * 0.01;
+        r.hips.position.y = r.hipY + Math.sin(live.clock * 3 + i * 1.7) * 0.01;
         r.head.rotation.y = Math.sin(live.clock * 0.7 + i) * 0.15;
       }
       blobs[i].position.set(p.x, 0.015, p.z);
@@ -372,7 +372,7 @@ export function Keeper() {
       tmpQ.setFromUnitVectors(UP, A.clone().normalize());
       rig.root.position.copy(F);
       rig.root.quaternion.slerpQuaternions(new THREE.Quaternion(), tmpQ, Math.min(1, p * 2.5));
-      rig.root.scale.set(1, THREE.MathUtils.clamp(L / 2.1, 0.85, 1.1), 1);
+      rig.root.scale.set(1, THREE.MathUtils.clamp(L / 1.95, 0.85, 1.15), 1);
       rig.armL.rotation.z = (Math.PI - 0.2) * e;
       rig.armR.rotation.z = -(Math.PI - 0.2) * e;
       rig.legL.rotation.z = 0.12;
@@ -382,7 +382,7 @@ export function Keeper() {
     } else {
       rig.root.position.copy(F);
       // Ready stance.
-      rig.hips.position.y = HIP_Y - 0.1;
+      rig.hips.position.y = rig.hipY - 0.1;
       rig.legL.rotation.set(-0.35, 0, 0.18);
       rig.legR.rotation.set(-0.35, 0, -0.18);
       rig.kneeL.rotation.x = rig.kneeR.rotation.x = 0.65;
@@ -395,7 +395,7 @@ export function Keeper() {
         const reach = Math.atan2(H.y - (F.y + 1.4), Math.max(0.2, Math.abs(H.x - F.x)));
         rig.armL.rotation.set(-1.4 - reach, 0, 0.2);
         rig.armR.rotation.set(-1.4 - reach, 0, -0.2);
-        rig.hips.position.y = HIP_Y - 0.05;
+        rig.hips.position.y = rig.hipY - 0.05;
         rig.torso.rotation.x = 0.1;
       }
       if (t !== null && s.record) {

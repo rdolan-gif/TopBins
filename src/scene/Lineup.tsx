@@ -1,8 +1,8 @@
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { HERO_LOOK, Look, randomLook, TEAM_KITS } from '../game/look';
-import { buildCharacter, disposeRig, HIP_Y, resetPose } from './character';
+import { buildCharacter, disposeRig, resetPose } from './character';
 import { toon } from './textures';
 
 // Character review page (#lineup): a squad photo of generated looks.
@@ -36,7 +36,7 @@ function Squad({ seed, turned }: { seed: number; turned: boolean }) {
       const [x, y, z] = SLOTS[i];
       r.root.position.set(x, y, z);
       r.root.rotation.y = yaw.current - x * 0.12;
-      r.hips.position.y = HIP_Y + Math.sin(t * 2 + i) * 0.008;
+      r.hips.position.y = r.hipY + Math.sin(t * 2 + i) * 0.008;
       r.armL.rotation.z = 0.12 + Math.sin(t * 1.3 + i) * 0.03;
       r.armR.rotation.z = -0.12 - Math.sin(t * 1.1 + i) * 0.03;
       r.head.rotation.y = Math.sin(t * 0.6 + i * 1.7) * 0.25;
@@ -53,6 +53,21 @@ function Squad({ seed, turned }: { seed: number; turned: boolean }) {
       ))}
     </group>
   );
+}
+
+/** Eases between the squad shot and a close-up of the front-centre player. */
+function Cam({ close }: { close: boolean }) {
+  const { camera } = useThree();
+  const look = useRef(new THREE.Vector3(0, 1.2, 0));
+  useFrame((_, dt) => {
+    const a = Math.min(1, dt * 4);
+    const pos = close ? new THREE.Vector3(0.45, 1.15, 3.6) : new THREE.Vector3(0, 1.55, 8.6);
+    const tgt = close ? new THREE.Vector3(0, 0.82, 0.4) : new THREE.Vector3(0, 1.2, 0);
+    camera.position.lerp(pos, a);
+    look.current.lerp(tgt, a);
+    camera.lookAt(look.current);
+  });
+  return null;
 }
 
 function Room() {
@@ -97,6 +112,7 @@ function Room() {
 export function Lineup() {
   const [seed, setSeed] = useState(1);
   const [turned, setTurned] = useState(false);
+  const [close, setClose] = useState(false);
   return (
     <div className="app">
       <div className="stage">
@@ -106,11 +122,15 @@ export function Lineup() {
           <directionalLight position={[3, 6, 5]} intensity={2} />
           <Room />
           <Squad seed={seed} turned={turned} />
+          <Cam close={close} />
         </Canvas>
         <div className="lineup-ui">
           <div className="lineup-title">Squad lineup</div>
           <div className="lineup-sub">Look #{seed}{seed === 1 ? ' · your player is front centre' : ''}</div>
           <div className="lineup-buttons">
+            <button className="btn ghost" onClick={() => setClose((c) => !c)}>
+              {close ? 'Squad' : 'Close-up'}
+            </button>
             <button className="btn ghost" onClick={() => setTurned((t) => !t)}>
               {turned ? 'Face front' : 'Turn around'}
             </button>
