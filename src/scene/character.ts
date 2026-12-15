@@ -238,13 +238,13 @@ function hairMat(color: string) {
 
 const PATTERN_ID: Record<Pattern, number> = { plain: 0, stripes: 1, hoops: 2, halves: 3, sash: 4, sleeves: 5, band: 6 };
 
-function shaderMaterial(uniforms: Record<string, { value: unknown }>, body: string, key: string) {
+function shaderMaterial(uniforms: Record<string, { value: unknown }>, body: string, key: string, vertex = { head: '', main: '' }) {
   const m = new THREE.MeshToonMaterial({ gradientMap: softGradient() });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float fam;\nflat varying float vFam;\nvarying vec3 vRest;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFam = fam;\nvRest = position;');
+      .replace('#include <common>', `#include <common>\nattribute float fam;\nflat varying float vFam;\nvarying vec3 vRest;\n${vertex.head}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvFam = fam;\nvRest = position;\n${vertex.main}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nflat varying float vFam;\nvarying vec3 vRest;\n${body}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = paint(vRest, vFam);');
@@ -268,7 +268,17 @@ vec3 paint(vec3 p, float fam) {
   );
 }
 
-function kitMaterial(look: Look, longSleeves: boolean) {
+export interface ClothState {
+  sway: THREE.Vector3; // uniform: lag offset (bind space)
+  flutter: { value: number };
+  time: { value: number };
+  swayVel: THREE.Vector3;
+  prev: THREE.Vector3 | null;
+  vel: THREE.Vector3;
+  last: number;
+}
+
+function kitMaterial(look: Look, longSleeves: boolean, cloth: ClothState) {
   const sk = bodyData(look.body).skel;
   const s = sk.spec;
   const k = look.kit;
@@ -291,6 +301,12 @@ function kitMaterial(look: Look, longSleeves: boolean) {
       uArmDir: { value: new THREE.Vector2(sk.armDir[0], sk.armDir[1]) },
       // leg length, sock top, foot centre x, chest centre y
       uBody: { value: new THREE.Vector4(s.legLen, s.kneeH - 0.035, sk.footX, s.shoulderY - 0.14) },
+      uSway: { value: cloth.sway },
+      uFlutter: cloth.flutter,
+      uTime: cloth.time,
+      uArmV: { value: new THREE.Vector4(s.shoulderHalf, s.shoulderY, sleeveLen, 0) },
+      uArmDirV: { value: new THREE.Vector2(sk.armDir[0], sk.armDir[1]) },
+      uLyV: { value: s.legLen },
     },
     `uniform vec3 uShirt, uSecond, uShorts, uSocks, uSockBand, uBoot, uAccent, uSole, uGlove;
 uniform int uPattern;
@@ -305,7 +321,23 @@ vec3 shirtAt(vec3 p) {
   else if (uPattern == 6) s = abs(p.y - uBody.w - 0.02) < 0.035;
   return s ? uSecond : uShirt;
 }
-vec3 paint(vec3 p, float fam) {
+// Fabric detail: stitched hems, a shorts waistband, soft folds, ribbed socks.
+float cloth(vec3 p, float fam) {
+  float s = 1.0;
+  float ly = uBody.x;
+  if (fam < 0.5) {
+    if (p.y < ly + 0.004) s *= 0.86;
+    s *= 1.0 - 0.07 * smoothstep(ly + 0.15, ly + 0.02, p.y) * (0.5 + 0.5 * sin(p.x * 70.0 + p.y * 24.0));
+  } else if (fam < 1.5) {
+    if (p.y < ly - 0.155) s *= 0.86;
+    if (p.y > ly + 0.072) s *= 0.88;
+    s *= 1.0 - 0.08 * smoothstep(ly - 0.02, ly - 0.13, p.y) * (0.5 + 0.5 * sin(p.x * 60.0 - p.y * 34.0));
+  } else if (fam < 2.5) {
+    s *= 1.0 - 0.06 * (0.5 + 0.5 * sin(p.y * 170.0));
+  }
+  return s;
+}
+vec3 base(vec3 p, float fam) {
   if (fam < 0.5) {
     float t = dot(vec2(abs(p.x) - uArm.x, p.y - uArm.y), uArmDir);
     bool onArm = abs(p.x) > uArm.x - 0.03;
@@ -322,8 +354,26 @@ vec3 paint(vec3 p, float fam) {
     return uBoot;
   }
   return uGlove;
-}`,
-    'kit-v3',
+}
+vec3 paint(vec3 p, float fam) { return base(p, fam) * cloth(p, fam); }`,
+    'kit-v4',
+    {
+      // Cloth motion: hems and sleeves lag behind the body and flutter when running.
+      head: 'uniform vec3 uSway; uniform float uFlutter; uniform float uTime; uniform vec4 uArmV; uniform vec2 uArmDirV; uniform float uLyV;',
+      main: `{
+        vec3 p = position;
+        float w = 0.0;
+        float t = dot(vec2(abs(p.x) - uArmV.x, p.y - uArmV.y), uArmDirV);
+        if (fam < 0.5) {
+          if (abs(p.x) > uArmV.x - 0.03 && t > 0.0) w = 0.7 * smoothstep(0.03, uArmV.z, t);
+          else w = smoothstep(uLyV + 0.16, uLyV - 0.01, p.y);
+        } else if (fam < 1.5) {
+          w = smoothstep(uLyV + 0.02, uLyV - 0.17, p.y);
+        }
+        float fl = 0.5 * sin(uTime * 14.0 + p.y * 45.0 + p.x * 30.0) + 0.5 * sin(uTime * 9.0 - p.z * 40.0);
+        transformed += (uSway + objectNormal * (fl * 0.007 + 0.004) * uFlutter) * w;
+      }`,
+    },
   );
 }
 
@@ -387,8 +437,18 @@ export function buildCharacter(look: Look): Rig {
   }
 
   // 3. Kit: garments over the body, plus the shirt number.
-  const kitMat = kitMaterial(look, longSleeves);
+  const cloth: ClothState = {
+    sway: new THREE.Vector3(),
+    flutter: { value: 0 },
+    time: { value: 0 },
+    swayVel: new THREE.Vector3(),
+    prev: null,
+    vel: new THREE.Vector3(),
+    last: 0,
+  };
+  const kitMat = kitMaterial(look, longSleeves, cloth);
   const kit = skinned(kd.kit, kitMat);
+  kit.onBeforeRender = () => stepCloth(cloth, bones.hips);
   const k = look.kit;
   const num = skinned(kd.back, decalMat(`n|${k.number}|${k.numberColor}|${k.primary}`, numberTex(k.number, k.numberColor, k.primary)));
 
@@ -425,6 +485,37 @@ export function buildCharacter(look: Look): Rig {
   };
   setLayer(rig, 'kit');
   return rig;
+}
+
+const tmpW = new THREE.Vector3();
+const tmpQ = new THREE.Quaternion();
+
+/** A damped spring per player: fabric lags behind the hips' motion and flutters with speed. */
+function stepCloth(c: ClothState, hips: THREE.Object3D) {
+  const now = performance.now() / 1000;
+  const dt = c.last ? Math.min(0.05, now - c.last) : 0;
+  c.last = now;
+  c.time.value = now % 1000;
+  hips.getWorldPosition(tmpW);
+  if (!c.prev || dt <= 0) {
+    c.prev = tmpW.clone();
+    return;
+  }
+  const v = tmpW.clone().sub(c.prev).divideScalar(dt);
+  c.prev.copy(tmpW);
+  c.vel.lerp(v, Math.min(1, dt * 12));
+  // Into the character's own frame (the bind space the shader displaces in).
+  hips.parent!.getWorldQuaternion(tmpQ).invert();
+  const local = c.vel.clone().applyQuaternion(tmpQ);
+  const target = local.multiplyScalar(-0.011);
+  target.y = Math.max(-0.02, Math.min(0.02, target.y - 0.004 * Math.abs(local.y)));
+  if (target.length() > 0.05) target.setLength(0.05);
+  // Spring towards the target with a little overshoot, so hems swing and settle.
+  const k = 90;
+  const damp = 9;
+  c.swayVel.addScaledVector(target.sub(c.sway), k * dt).multiplyScalar(Math.max(0, 1 - damp * dt));
+  c.sway.addScaledVector(c.swayVel, dt);
+  c.flutter.value += (Math.min(1, c.vel.length() / 6) - c.flutter.value) * Math.min(1, dt * 6);
 }
 
 /** Show one construction layer: the bare skeleton, the body (muscles + skin), or the full kit. */
