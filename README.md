@@ -16,7 +16,7 @@ See [DESIGN.md](DESIGN.md) for the full design and build plan.
 npm install
 npm run dev        # http://localhost:5173
 npm test           # vitest: physics determinism and behaviour
-npm run build      # GitHub Pages build (base /topbins/)
+npm run build      # GitHub Pages build (base /TopBins/)
 npm run build:single  # one self-contained HTML file in dist-single/
 ```
 
