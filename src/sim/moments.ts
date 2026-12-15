@@ -130,10 +130,10 @@ function edge(seed: number, L: number): ShotSetup {
     const side = i % 2 ? 1 : -1;
     const ang = side * (25 + r() * 35 + i * 8) * DEG;
     const dir = yawDir(toGoal, ang);
-    const from = flat(add(ball, scale(dir, 6 + r() * 3)));
+    const from = flat(add(ball, scale(dir, 8.5 + r() * 3)));
     const approach = norm(sub(flat(ball), from));
     const to = sub(flat(ball), scale(approach, 0.9));
-    const speed = 4.2 + 2 * L + r() * 0.6;
+    const speed = 3.3 + 1.8 * L + r() * 0.5;
     movers.push({ role: 'def', from, to, speed, delay: 0, pre: true, block: true, contest: false });
     window = Math.min(window, len(sub(to, from)) / speed);
   }
@@ -182,13 +182,13 @@ function corner(seed: number, L: number): ShotSetup {
   targets.forEach((tgt, i) => {
     const from = v3((r() * 2 - 1) * 4, 0, 13 + r() * 2.5);
     const t2 = add(tgt, v3((r() * 2 - 1) * 0.6, 0, (r() * 2 - 1) * 0.6));
-    movers.push({ role: 'mate', from, to: t2, speed: 5.5, delay: 0.1 * i, pre: false, block: false, contest: false });
+    movers.push({ role: 'mate', from, to: t2, speed: 6.5, delay: 0.1 * i, pre: false, block: false, contest: false });
     const lat = i % 2 ? 0.75 : -0.75;
     movers.push({
       role: 'def',
       from: add(from, v3(lat, 0, -0.9)),
       to: add(t2, v3(lat, 0, -0.85)),
-      speed: 5.5 * (0.85 + 0.25 * L),
+      speed: 6.5 * (0.85 + 0.25 * L),
       delay: 0.1 * i,
       pre: false,
       block: false,
@@ -200,6 +200,8 @@ function corner(seed: number, L: number): ShotSetup {
   s.aimElev = 20 * DEG;
   s.sweet = { center: 0.55 + (r() * 2 - 1) * 0.06, width: 0.15 - 0.04 * L };
   s.distance = 30;
+  // High broadcast angle from behind the flag, looking into the box.
+  s.view = { from: add(ball, scale(toGoal, 6)), dir: toGoal, height: 6.5, back: 7 };
   return s;
 }
 

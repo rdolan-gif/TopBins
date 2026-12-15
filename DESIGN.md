@@ -196,6 +196,7 @@ The rest of the match is simulated around your moments. Your goals and assists c
 - **Faces:** simple geometry with painted textures (eyes, brows, beard, skin tone) and plenty of variation; hair as stylised chunky meshes.
 - **Kits:** generated textures (stripes, hoops, sashes, sleeves, numbers).
 - **Stadiums:** three tiers, from park to lower-league ground to big stadium, with cheap crowds (instanced billboards or cards with animated cheering).
+- **Locker rooms by club tier:** the customisation screen is your club's changing room, and it looks the part. A Sunday-league portakabin with pegs and a kettle, a lower-league room with chipped benches and a physio table, up to a top-flight dressing room with lit name-plated lockers, a tactics screen and an ice bath. Moving clubs changes the room.
 - **Look:** bright, punchy colours with soft lighting and slight toon shading. It must run smoothly on mid-range phones.
 - **Screens:** UI and off-pitch screens are 2D, in a bold, comic, sticker style. They can reuse the PackDraft design language.
 

@@ -153,6 +153,18 @@ body,
   text-align: center;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   padding-top: 2px;
+  pointer-events: auto;
+  background: none;
+  border: 0;
+  color: white;
+  font-family: var(--ui);
+  min-width: 0;
+}
+.center-info .moment {
+  font-family: var(--display);
+  font-size: 17px;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
 }
 .center-info .dist {
   font-family: var(--display);
@@ -858,4 +870,66 @@ body,
   .banner.tier-screamer .label {
     animation: none;
   }
+}
+
+/* ---------- moments ---------- */
+.pressure {
+  position: absolute;
+  top: calc(76px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(62%, 260px);
+  text-align: center;
+}
+.pressure-label {
+  font-family: var(--display);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
+}
+.pressure-track {
+  height: 12px;
+  border-radius: 6px;
+  border: 3px solid white;
+  background: rgba(29, 29, 58, 0.7);
+  overflow: hidden;
+}
+.pressure-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--yellow);
+}
+.sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 12, 30, 0.55);
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-end;
+}
+.practice {
+  width: 100%;
+  background: #fff;
+  color: var(--navy);
+  border-radius: 22px 22px 0 0;
+  border-top: 4px solid var(--navy);
+  padding: 14px 16px calc(18px + var(--safe-bottom));
+  max-height: 80dvh;
+  overflow-y: auto;
+}
+.practice h2 {
+  font-family: var(--display);
+  font-size: 26px;
+  margin: 0 0 4px;
+}
+.practice h3 {
+  margin: 12px 0 6px;
+  font-size: 13px;
+  font-weight: 800;
+  opacity: 0.7;
+}
+.practice-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
 }

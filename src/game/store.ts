@@ -1,9 +1,11 @@
 import { create } from 'zustand';
 import { DEG } from '../sim/math';
-import { DEFAULT_ELEV, generateSetup, ShotRecord, ShotSetup, simulateShot, Tier } from '../sim/shot';
+import { generateMoment, randomMomentType } from '../sim/moments';
+import { MomentType, ShotInput, ShotRecord, ShotSetup, simulateShot, Tier } from '../sim/shot';
 import { live } from './live';
 
-export type Phase = 'aim' | 'power' | 'runup' | 'flight' | 'result' | 'replay' | 'summary';
+export type Phase = 'aim' | 'power' | 'runup' | 'cross' | 'flight' | 'result' | 'replay' | 'summary';
+export type Mode = MomentType | 'mixed';
 
 export interface Banner {
   label: string;
@@ -16,6 +18,8 @@ interface GameState {
   phase: Phase;
   seed: number;
   setup: ShotSetup;
+  mode: Mode;
+  league: number; // 1..5
   yaw: number;
   elev: number;
   contact: { x: number; y: number };
@@ -29,48 +33,64 @@ interface GameState {
   shots: number;
   kickNo: number;
   perfect: boolean | null;
+  practiceOpen: boolean;
 
   setAim: (yaw: number, elev: number) => void;
   setContact: (x: number, y: number) => void;
   startPower: () => void;
   lockPower: (power: number) => void;
+  tapTiming: () => void;
+  closeDown: () => void;
   beginFlight: () => void;
   reveal: () => void;
   startReplay: () => void;
   toSummary: () => void;
   nextKick: () => void;
   retryKick: () => void;
+  setPractice: (mode: Mode, league: number) => void;
+  openPractice: (open: boolean) => void;
 }
 
-const loadBest = () => {
+const loadNum = (k: string, d: number) => {
   try {
-    return Number(localStorage.getItem('topbins.best') || 0) || 0;
+    return Number(localStorage.getItem(k) ?? d) || d;
   } catch {
-    return 0;
+    return d;
   }
 };
-const saveBest = (v: number) => {
+const saveVal = (k: string, v: string | number) => {
   try {
-    localStorage.setItem('topbins.best', String(v));
+    localStorage.setItem(k, String(v));
   } catch {
     /* private mode */
   }
 };
+const loadMode = (): Mode => {
+  try {
+    return (localStorage.getItem('topbins.mode') as Mode) || 'mixed';
+  } catch {
+    return 'mixed';
+  }
+};
 
 const newSeed = () => (Math.random() * 2 ** 31) | 0;
-const difficultyFor = (streak: number) => Math.min(1, streak / 8);
+/** League level sets the baseline; a hot streak nudges it up a little. */
+const difficultyFor = (league: number, streak: number) => Math.min(1, ((league - 1) / 4) * 0.8 + Math.min(0.2, streak * 0.025));
 
 function streakMult(streak: number) {
   return 1 + Math.min(streak, 10) * 0.25;
 }
 
-function freshKick(seed: number, streak: number) {
+function freshKick(seed: number, streak: number, mode: Mode, league: number) {
+  const type = mode === 'mixed' ? randomMomentType(seed) : mode;
+  const setup = generateMoment(type, seed, difficultyFor(league, streak));
+  const contact = type === 'corner' ? { x: 0.5, y: -0.1 } : type === 'header' || type === 'pass' ? { x: 0, y: 0 } : { x: 0.45, y: 0 };
   return {
     seed,
-    setup: generateSetup(seed, difficultyFor(streak)),
+    setup,
     yaw: 0,
-    elev: DEFAULT_ELEV,
-    contact: { x: 0.45, y: 0 },
+    elev: setup.aimElev,
+    contact,
     contactSet: false,
     record: null,
     banner: null,
@@ -88,102 +108,157 @@ function resetLive() {
   live.endWait = 0;
   live.timeScale = 1;
   live.aimDirty = true;
+  live.aimT = 0;
+  live.tapT = -1;
 }
 
 const firstSeed = newSeed();
 
-export const useGame = create<GameState>((set, get) => ({
-  ...freshKick(firstSeed, 0),
-  score: 0,
-  streak: 0,
-  best: loadBest(),
-  goals: 0,
-  shots: 0,
-  kickNo: 1,
+export const useGame = create<GameState>((set, get) => {
+  const input = (extra: Partial<ShotInput> = {}): ShotInput => {
+    const s = get();
+    return { yaw: s.yaw, elev: s.elev, contact: s.contact, power: 0, elapsed: live.aimT, ...extra };
+  };
+  return {
+    ...freshKick(firstSeed, 0, loadMode(), loadNum('topbins.league', 1)),
+    mode: loadMode(),
+    league: loadNum('topbins.league', 1),
+    score: 0,
+    streak: 0,
+    best: loadNum('topbins.best', 0),
+    goals: 0,
+    shots: 0,
+    kickNo: 1,
+    practiceOpen: false,
 
-  setAim: (yaw, elev) => {
-    live.aimDirty = true;
-    set({ yaw: Math.max(-22 * DEG, Math.min(22 * DEG, yaw)), elev: Math.max(1 * DEG, Math.min(38 * DEG, elev)) });
-  },
-  setContact: (x, y) => {
-    const l = Math.hypot(x, y);
-    if (l > 1) {
-      x /= l;
-      y /= l;
-    }
-    live.aimDirty = true;
-    set({ contact: { x, y }, contactSet: true });
-  },
-  startPower: () => {
-    if (get().phase !== 'aim') return;
-    live.meterT = 0;
-    live.meter = 0;
-    set({ phase: 'power' });
-  },
-  lockPower: (power) => {
-    const s = get();
-    if (s.phase !== 'power') return;
-    const record = simulateShot(s.setup, { yaw: s.yaw, elev: s.elev, contact: s.contact, power });
-    resetLive();
-    set({ phase: 'runup', record, perfect: record.launch.perfect });
-  },
-  beginFlight: () => {
-    live.t = 0;
-    live.evIdx = 0;
-    set({ phase: 'flight' });
-  },
-  reveal: () => {
-    const s = get();
-    const r = s.record?.result;
-    if (!r) return;
-    const isGoal = r.isGoal;
-    const streak = isGoal ? s.streak + 1 : 0;
-    const mult = isGoal ? streakMult(s.streak) : 1;
-    const points = Math.round(r.points * mult);
-    const lines: string[] = [];
-    if (isGoal) {
-      lines.push(`${r.distance.toFixed(0)} m · ${r.topSpeed.toFixed(0)} km/h`);
-      if (r.bend > 1.5) lines.push(`${r.bend.toFixed(1)} m of bend`);
-      if (r.knuckle) lines.push('Knuckleball!');
-      if (s.record?.launch.perfect) lines.push('Perfect contact');
+    setAim: (yaw, elev) => {
+      live.aimDirty = true;
+      set({ yaw: Math.max(-24 * DEG, Math.min(24 * DEG, yaw)), elev: Math.max(-20 * DEG, Math.min(40 * DEG, elev)) });
+    },
+    setContact: (x, y) => {
+      const l = Math.hypot(x, y);
+      if (l > 1) {
+        x /= l;
+        y /= l;
+      }
+      live.aimDirty = true;
+      set({ contact: { x, y }, contactSet: true });
+    },
+    startPower: () => {
+      const s = get();
+      if (s.phase !== 'aim') return;
+      if (s.setup.controls === 'timing') {
+        // The ball is delivered; play it in and wait for the tap.
+        const record = simulateShot(s.setup, input({ timing: null }));
+        live.t = 0;
+        live.evIdx = 0;
+        live.meter = 0;
+        set({ phase: 'cross', record, perfect: null });
+        return;
+      }
+      live.meterT = 0;
+      live.meter = 0;
+      set({ phase: 'power' });
+    },
+    lockPower: (power) => {
+      const s = get();
+      if (s.phase !== 'power') return;
+      const record = simulateShot(s.setup, input({ power }));
+      const aimT = live.aimT;
+      resetLive();
+      live.aimT = aimT;
+      set({ phase: s.setup.runup > 0 ? 'runup' : 'flight', record, perfect: record.launch.perfect });
+    },
+    tapTiming: () => {
+      const s = get();
+      if (s.phase !== 'cross' || live.tapT >= 0) return;
+      // Same deterministic delivery, now with your contact at this instant.
+      live.tapT = Math.round(live.t / (1 / 240)) * (1 / 240);
+      const record = simulateShot(s.setup, input({ timing: live.tapT }));
+      set({ record, perfect: record.result.contactT >= 0 ? record.result.quality > 0.8 : false });
+    },
+    closeDown: () => {
+      const s = get();
+      if (s.phase !== 'aim' && s.phase !== 'power') return;
+      const record = simulateShot(s.setup, input({ power: 0.5, elapsed: s.setup.window ?? live.aimT, closed: true }));
+      live.t = 0;
+      live.evIdx = 0;
+      set({ phase: 'flight', record, perfect: null });
+    },
+    beginFlight: () => {
+      live.t = 0;
+      live.evIdx = 0;
+      set({ phase: 'flight' });
+    },
+    reveal: () => {
+      const s = get();
+      const r = s.record?.result;
+      if (!r) return;
+      const scored = r.isGoal || r.assist;
+      const streak = scored ? s.streak + 1 : 0;
+      const mult = scored ? streakMult(s.streak) : 1;
+      const points = Math.round(r.points * mult);
+      const lines: string[] = [];
+      if (r.note) lines.push(r.note);
+      if (r.isGoal && !r.assist) {
+        lines.push(`${r.distance.toFixed(0)} m · ${r.topSpeed.toFixed(0)} km/h`);
+        if (r.bend > 1.5) lines.push(`${r.bend.toFixed(1)} m of bend`);
+        if (r.knuckle) lines.push('Knuckleball!');
+      }
+      if (s.setup.controls === 'timing' && r.contactT >= 0) lines.push(r.quality > 0.8 ? 'Perfect timing' : r.quality > 0.45 ? 'Good timing' : 'Scuffed it');
+      else if (s.record?.launch.perfect && r.tier !== 'miss') lines.push('Perfect contact');
       if (mult > 1) lines.push(`Streak ×${mult.toFixed(2).replace(/0$/, '').replace(/\.0$/, '')}`);
-    } else if (r.tier === 'saved') lines.push('The keeper got there');
-    else if (r.label === 'BLOCKED') lines.push('Get it over the wall');
-    else if (r.tier === 'post') lines.push('So close');
-    else if (!s.record?.launch.perfect) lines.push('Missed the sweet spot');
-    const best = Math.max(s.best, streak);
-    if (best !== s.best) saveBest(best);
-    set({
-      phase: 'result',
-      banner: { label: r.label, tier: r.tier, points, lines },
-      score: s.score + points,
-      streak,
-      best,
-      goals: s.goals + (isGoal ? 1 : 0),
-      shots: s.shots + 1,
-    });
-  },
-  startReplay: () => {
-    live.t = 0;
-    live.evIdx = 0;
-    live.replay = true;
-    live.endWait = 0;
-    live.netHits.length = 0;
-    set({ phase: 'replay' });
-  },
-  toSummary: () => {
-    live.replay = false;
-    set({ phase: 'summary' });
-  },
-  nextKick: () => {
-    resetLive();
-    live.netHits.length = 0;
-    set({ ...freshKick(newSeed(), get().streak), kickNo: get().kickNo + 1 });
-  },
-  retryKick: () => {
-    const s = get();
-    resetLive();
-    live.netHits.length = 0;
-    set({ ...freshKick(s.seed, s.streak), yaw: s.yaw, elev: s.elev, contact: s.contact, contactSet: true, kickNo: s.kickNo + 1 });
-  },
-}));
+      if (!scored && lines.length === 0) {
+        if (r.tier === 'saved') lines.push('The keeper got there');
+        else if (r.label === 'BLOCKED') lines.push(s.setup.type === 'freekick' ? 'Get it over the wall' : 'Find a gap');
+        else if (r.tier === 'post') lines.push('So close');
+        else if (!s.record?.launch.perfect && s.setup.controls === 'shot') lines.push('Missed the sweet spot');
+      }
+      const best = Math.max(s.best, streak);
+      if (best !== s.best) saveVal('topbins.best', best);
+      set({
+        phase: 'result',
+        banner: { label: r.label, tier: r.tier, points, lines: lines.slice(0, 4) },
+        score: s.score + points,
+        streak,
+        best,
+        goals: s.goals + (scored ? 1 : 0),
+        shots: s.shots + 1,
+      });
+    },
+    startReplay: () => {
+      live.t = 0;
+      live.evIdx = 0;
+      live.replay = true;
+      live.endWait = 0;
+      live.netHits.length = 0;
+      set({ phase: 'replay' });
+    },
+    toSummary: () => {
+      live.replay = false;
+      set({ phase: 'summary' });
+    },
+    nextKick: () => {
+      const s = get();
+      resetLive();
+      live.netHits.length = 0;
+      set({ ...freshKick(newSeed(), s.streak, s.mode, s.league), kickNo: s.kickNo + 1 });
+    },
+    retryKick: () => {
+      const s = get();
+      resetLive();
+      live.netHits.length = 0;
+      const fresh = freshKick(s.seed, s.streak, s.setup.type, s.league);
+      set({ ...fresh, yaw: s.yaw, elev: s.elev, contact: s.contact, contactSet: true, kickNo: s.kickNo + 1 });
+    },
+    setPractice: (mode, league) => {
+      saveVal('topbins.mode', mode);
+      saveVal('topbins.league', league);
+      const s = get();
+      resetLive();
+      live.netHits.length = 0;
+      set({ mode, league, practiceOpen: false, ...freshKick(newSeed(), s.streak, mode, league), kickNo: s.kickNo + 1 });
+    },
+    openPractice: (open) => set({ practiceOpen: open }),
+  };
+});

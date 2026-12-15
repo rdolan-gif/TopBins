@@ -105,7 +105,7 @@ export interface ShotSetup {
   speed: [number, number]; // launch speed range over the power meter
   runup: number; // seconds of run-up
   aimElev: number;
-  view: { from: V3; dir: V3 }; // camera anchor
+  view: { from: V3; dir: V3; height?: number; back?: number }; // camera anchor
   cross?: CrossSetup;
   receive?: 'header' | 'feet'; // teammates finish (corner / through ball)
 }
@@ -476,7 +476,7 @@ function attackTheBall(setup: ShotSetup, ball0: BallState): Mover[] {
   const movers = setup.movers.map((m) => ({ ...m }));
   const header = setup.receive === 'header';
   const g: BallState = { p: copy(ball0.p), v: copy(ball0.v), w: copy(ball0.w) };
-  const reach = header ? 3.2 : 4.5;
+  const reach = header ? 4.5 : 4.5;
   let t = 0;
   let best: { i: number; p: V3 } | null = null;
   while (t < 3.5 && !best) {

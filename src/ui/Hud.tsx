@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { audio } from '../game/audio';
 import { live } from '../game/live';
-import { useGame } from '../game/store';
+import { Mode, useGame } from '../game/store';
 import { DEG } from '../sim/math';
+import { MOMENT_NAMES, MOMENT_TYPES } from '../sim/moments';
+import type { ShotSetup } from '../sim/shot';
 
 const YAW_PER_PX = 0.085 * DEG;
 const ELEV_PER_PX = 0.065 * DEG;
@@ -23,7 +25,10 @@ function GestureLayer() {
   const phase = useGame((s) => s.phase);
   const drag = useRef<{ x: number; y: number; yaw: number; elev: number; id: number } | null>(null);
   const [dragged, setDragged] = useState(false);
-  const active = phase === 'aim' || phase === 'power';
+  const type = useGame((s) => s.setup.type);
+  const controls = useGame((s) => s.setup.controls);
+  const active = phase === 'aim' || phase === 'power' || phase === 'cross';
+  const hint = controls === 'timing' ? (type === 'header' ? 'Aim your header' : 'Aim your volley') : type === 'pass' ? 'Aim the pass' : type === 'corner' ? 'Aim your delivery' : 'Drag to aim';
   return (
     <div
       className="gesture"
@@ -33,6 +38,10 @@ function GestureLayer() {
         const s = useGame.getState();
         if (s.phase === 'power') {
           s.lockPower(live.meter);
+          return;
+        }
+        if (s.phase === 'cross') {
+          s.tapTiming();
           return;
         }
         if (s.phase !== 'aim') return;
@@ -49,7 +58,7 @@ function GestureLayer() {
       onPointerUp={() => (drag.current = null)}
       onPointerCancel={() => (drag.current = null)}
     >
-      {phase === 'aim' && !dragged && <div className="hint">Drag to aim</div>}
+      {phase === 'aim' && !dragged && <div className="hint">{hint}</div>}
     </div>
   );
 }
@@ -65,7 +74,8 @@ function BallWidget() {
     const y = -(((e.clientY - r.top) / r.height) * 2 - 1);
     useGame.getState().setContact(x * 1.08, y * 1.08);
   };
-  const show = phase === 'aim' || phase === 'power';
+  const header = useGame((s) => s.setup.type === 'header');
+  const show = (phase === 'aim' || phase === 'power') && !header;
   return (
     <div className={`ballwidget ${show ? '' : 'hidden'}`}>
       <div
@@ -95,10 +105,12 @@ function BallWidget() {
 function PowerMeter() {
   const phase = useGame((s) => s.phase);
   const sweet = useGame((s) => s.setup.sweet);
+  const timing = useGame((s) => s.setup.controls === 'timing');
   const needle = useRef<HTMLDivElement>(null);
   const fill = useRef<HTMLDivElement>(null);
+  const running = phase === 'power' || phase === 'cross';
   useEffect(() => {
-    if (phase !== 'power') return;
+    if (!running) return;
     let raf = 0;
     const loop = () => {
       if (needle.current) needle.current.style.bottom = `${live.meter * 100}%`;
@@ -107,29 +119,42 @@ function PowerMeter() {
     };
     loop();
     return () => cancelAnimationFrame(raf);
-  }, [phase]);
-  const show = phase === 'power' || phase === 'aim';
+  }, [running]);
+  const show = phase === 'power' || phase === 'aim' || phase === 'cross';
   return (
-    <div className={`meter ${show ? '' : 'hidden'} ${phase === 'power' ? 'live' : ''}`}>
+    <div className={`meter ${show ? '' : 'hidden'} ${running ? 'live' : ''}`}>
       <div className="meter-track">
-        <div ref={fill} className="meter-fill" style={{ height: phase === 'power' ? undefined : '0%' }} />
+        <div ref={fill} className="meter-fill" style={{ height: running ? undefined : '0%' }} />
         <div
           className="meter-sweet"
           style={{ bottom: `${(sweet.center - sweet.width / 2) * 100}%`, height: `${sweet.width * 100}%` }}
         />
-        <div ref={needle} className="meter-needle" style={{ bottom: phase === 'power' ? undefined : '0%' }} />
+        <div ref={needle} className="meter-needle" style={{ bottom: running ? undefined : '0%' }} />
       </div>
-      <div className="meter-label">POWER</div>
+      <div className="meter-label">{timing ? 'TIMING' : 'POWER'}</div>
     </div>
   );
 }
 
+const ACTION: Record<ShotSetup['type'], [string, string]> = {
+  freekick: ['STRIKE', 'TAP!'],
+  penalty: ['SHOOT', 'TAP!'],
+  edge: ['SHOOT', 'TAP!'],
+  oneOnOne: ['SHOOT', 'TAP!'],
+  corner: ['CROSS', 'TAP!'],
+  pass: ['PASS', 'TAP!'],
+  header: ['GO', 'HEAD IT!'],
+  volley: ['GO', 'HIT IT!'],
+};
+
 function StrikeButton() {
   const phase = useGame((s) => s.phase);
-  if (phase !== 'aim' && phase !== 'power') return null;
+  const type = useGame((s) => s.setup.type);
+  if (phase !== 'aim' && phase !== 'power' && phase !== 'cross') return null;
+  const [idle, live2] = ACTION[type];
   return (
     <button
-      className={`strike ${phase === 'power' ? 'tap' : ''}`}
+      className={`strike ${phase !== 'aim' ? 'tap' : ''}`}
       onPointerDown={(e) => {
         e.stopPropagation();
         audio.unlock();
@@ -138,10 +163,113 @@ function StrikeButton() {
           audio.tick();
           s.startPower();
         } else if (s.phase === 'power') s.lockPower(live.meter);
+        else if (s.phase === 'cross') s.tapTiming();
       }}
     >
-      {phase === 'power' ? 'TAP!' : 'STRIKE'}
+      {phase === 'aim' ? idle : live2}
     </button>
+  );
+}
+
+/** Open play: how long until you're closed down. */
+function PressureBar() {
+  const phase = useGame((s) => s.phase);
+  const window = useGame((s) => s.setup.window);
+  const bar = useRef<HTMLDivElement>(null);
+  const active = !!window && (phase === 'aim' || phase === 'power');
+  useEffect(() => {
+    if (!active || !window) return;
+    let raf = 0;
+    const loop = () => {
+      const left = Math.max(0, 1 - live.aimT / window);
+      if (bar.current) {
+        bar.current.style.width = `${left * 100}%`;
+        bar.current.style.background = left < 0.35 ? 'var(--pink)' : 'var(--yellow)';
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    loop();
+    return () => cancelAnimationFrame(raf);
+  }, [active, window]);
+  if (!active) return null;
+  return (
+    <div className="pressure" role="timer" aria-label="Time before you're closed down">
+      <div className="pressure-label">CLOSING IN</div>
+      <div className="pressure-track">
+        <div ref={bar} className="pressure-fill" />
+      </div>
+    </div>
+  );
+}
+
+function subtitle(s: ShotSetup) {
+  const side = Math.abs(s.angleDeg) < 8 ? 'central' : s.angleDeg > 0 ? 'right side' : 'left side';
+  switch (s.type) {
+    case 'freekick':
+      return `${side} · ${s.wall.players.length}-man wall`;
+    case 'penalty':
+      return 'Keeper on his line';
+    case 'edge':
+      return `${s.movers.filter((m) => m.role === 'def').length} defenders closing`;
+    case 'oneOnOne':
+      return 'Keeper rushing out';
+    case 'corner':
+      return 'Pick out a teammate';
+    case 'header':
+      return 'Time your jump';
+    case 'volley':
+      return 'Cut-back incoming';
+    case 'pass':
+      return 'Play your teammate in';
+  }
+}
+
+const LEAGUES = ['Sunday League', 'Non-League', 'League Two', 'Championship', 'Top Flight'];
+
+function PracticeSheet() {
+  const open = useGame((s) => s.practiceOpen);
+  const mode = useGame((s) => s.mode);
+  const league = useGame((s) => s.league);
+  const [m, setM] = useState<Mode>(mode);
+  const [l, setL] = useState(league);
+  useEffect(() => {
+    if (open) {
+      setM(mode);
+      setL(league);
+    }
+  }, [open, mode, league]);
+  if (!open) return null;
+  const st = useGame.getState();
+  return (
+    <div className="sheet-backdrop" onPointerDown={(e) => e.target === e.currentTarget && st.openPractice(false)}>
+      <div className="practice" role="dialog" aria-label="Practice settings">
+        <h2>Practice</h2>
+        <h3>Moment</h3>
+        <div className="opt-row">
+          {(['mixed', ...MOMENT_TYPES] as Mode[]).map((t) => (
+            <button key={t} className={`chip ${m === t ? 'on' : ''}`} aria-pressed={m === t} onClick={() => setM(t)}>
+              {t === 'mixed' ? 'Mixed' : MOMENT_NAMES[t]}
+            </button>
+          ))}
+        </div>
+        <h3>League level</h3>
+        <div className="opt-row">
+          {LEAGUES.map((name, i) => (
+            <button key={name} className={`chip ${l === i + 1 ? 'on' : ''}`} aria-pressed={l === i + 1} onClick={() => setL(i + 1)}>
+              {i + 1} · {name}
+            </button>
+          ))}
+        </div>
+        <div className="practice-actions">
+          <button className="btn ghost" onClick={() => st.openPractice(false)}>
+            Cancel
+          </button>
+          <button className="btn go" onClick={() => st.setPractice(m, l)}>
+            Play ▸
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -152,20 +280,21 @@ function TopBar() {
   const setup = useGame((s) => s.setup);
   const goals = useGame((s) => s.goals);
   const shots = useGame((s) => s.shots);
+  const league = useGame((s) => s.league);
   const [muted, setMuted] = useState(false);
-  const side = Math.abs(setup.angleDeg) < 8 ? 'central' : setup.angleDeg > 0 ? 'right side' : 'left side';
   return (
     <div className="topbar">
       <div className="pill score">
         <span className="k">SCORE</span>
         <span className="v">{score.toLocaleString()}</span>
       </div>
-      <div className="center-info">
-        <div className="dist">{setup.distance.toFixed(0)}m</div>
+      <button className="center-info" onClick={() => useGame.getState().openPractice(true)} aria-label="Practice settings">
+        <div className="moment">{setup.title}</div>
+        <div className="dist">{setup.type === 'corner' || setup.type === 'pass' ? '' : `${setup.distance.toFixed(0)}m`}</div>
         <div className="sub">
-          {side} · {setup.wall.players.length}-man wall
+          {subtitle(setup)} · L{league} ▾
         </div>
-      </div>
+      </button>
       <div className={`pill streak ${streak >= 3 ? 'hot' : ''}`}>
         <span className="k">{streak >= 3 ? '🔥 STREAK' : 'STREAK'}</span>
         <span className="v">{streak}</span>
@@ -195,10 +324,11 @@ function ContactFlash() {
   const phase = useGame((s) => s.phase);
   const perfect = useGame((s) => s.perfect);
   const kickNo = useGame((s) => s.kickNo);
-  if (phase !== 'runup' || perfect === null) return null;
+  const timing = useGame((s) => s.setup.controls === 'timing');
+  if (perfect === null || !(phase === 'runup' || (timing && (phase === 'cross' || phase === 'flight')))) return null;
   return (
     <div key={kickNo} className={`contact-flash ${perfect ? 'perfect' : 'off'}`}>
-      {perfect ? 'PERFECT!' : 'SLICED IT'}
+      {perfect ? (timing ? 'PERFECT TIMING!' : 'PERFECT!') : timing ? 'NOT QUITE' : 'SLICED IT'}
     </div>
   );
 }
@@ -241,7 +371,7 @@ function Summary() {
   const phase = useGame((s) => s.phase);
   const banner = useGame((s) => s.banner);
   if (phase !== 'summary') return null;
-  const goal = banner && ['goal', 'topbins', 'screamer'].includes(banner.tier);
+  const goal = banner && ['goal', 'topbins', 'screamer', 'assist'].includes(banner.tier);
   return (
     <div className="summary">
       <button className="btn ghost" onClick={() => useGame.getState().startReplay()}>
@@ -279,6 +409,7 @@ export function Hud() {
       <GestureLayer />
       <Flash />
       <TopBar />
+      <PressureBar />
       <ContactFlash />
       <ResultBanner />
       <ReplayTag />
@@ -288,6 +419,7 @@ export function Hud() {
         <PowerMeter />
       </div>
       <Summary />
+      <PracticeSheet />
     </div>
   );
 }

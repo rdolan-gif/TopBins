@@ -32,6 +32,15 @@ export function Director() {
     live.flash = Math.max(0, live.flash - dt * 3);
     const s = useGame.getState();
 
+    // Open play: the clock runs while you line it up.
+    if ((s.phase === 'aim' || s.phase === 'power') && s.setup.window) {
+      live.aimT += dt;
+      if (live.aimT >= s.setup.window) {
+        audio.thud(10);
+        s.closeDown();
+        return;
+      }
+    }
     if (s.phase === 'power') {
       // Ping-pong meter, a little faster as difficulty rises.
       live.meterT += dt * (1 + s.setup.difficulty * 0.35);
@@ -44,7 +53,7 @@ export function Director() {
     }
     if (s.phase === 'runup') {
       live.runT += dt;
-      if (live.runT >= RUNUP) {
+      if (live.runT >= (s.setup.runup || RUNUP)) {
         audio.kick(s.record?.launch.speed ?? 25);
         audio.whoosh(s.record?.launch.speed ?? 25, Math.min(1.6, (s.record?.result.revealT ?? 1.2) + 0.2));
         live.shake = Math.max(live.shake, 0.15);
@@ -54,12 +63,16 @@ export function Director() {
     }
     const rec = s.record;
     if (!rec) return;
-    const playing = s.phase === 'flight' || s.phase === 'replay' || (s.phase === 'result' && live.t < rec.duration);
+    const playing = s.phase === 'flight' || s.phase === 'cross' || s.phase === 'replay' || (s.phase === 'result' && live.t < rec.duration);
     if (!playing && s.phase !== 'result') return;
 
     const replay = s.phase === 'replay';
     const woodEv = rec.events.find((e) => e.type === 'post' || e.type === 'bar');
     live.timeScale = timeScaleAt(live.t, rec.result.goalT, woodEv ? woodEv.t : null, replay);
+    // Headers & volleys: a touch of slow motion as the ball arrives, so timing is fair and cinematic.
+    const cr = s.setup.cross;
+    if (cr && !replay && live.t > cr.idealT - 0.45 && live.t < cr.idealT + 0.3 && (rec.result.contactT < 0 || live.t < rec.result.contactT + 0.15)) live.timeScale *= 0.55;
+    if (s.phase === 'cross' && cr) live.meter = Math.min(1, (live.t / cr.idealT) * 0.8);
     const prevT = live.t;
     live.t = Math.min(rec.duration, live.t + dt * live.timeScale);
 
@@ -69,10 +82,22 @@ export function Director() {
       if (e.t < prevT - 1e-6 && e.type === 'kick') continue;
       switch (e.type) {
         case 'kick':
-          if (replay) {
-            audio.kick(e.strength);
+          if (replay || s.setup.controls === 'timing') {
+            audio.kick(e.strength * (s.setup.controls === 'timing' ? 0.7 : 1));
             audio.whoosh(e.strength, 1.8);
           }
+          break;
+        case 'contact':
+          // Your header/volley, or a teammate meeting your delivery.
+          if (s.setup.cross?.kind === 'header' || s.setup.receive === 'header') audio.thud(16);
+          else audio.kick(e.strength);
+          audio.whoosh(e.strength, 1.2);
+          live.shake = Math.max(live.shake, 0.25);
+          live.excite = Math.max(live.excite, 0.5);
+          break;
+        case 'clear':
+        case 'tackle':
+          audio.thud(12);
           break;
         case 'ground':
           audio.thud(Math.min(8, e.strength * 2));
@@ -102,7 +127,7 @@ export function Director() {
           live.flash = replay ? 0 : 1;
           if (!replay) {
             const tier = rec.result.tier;
-            const big = tier === 'topbins' || tier === 'screamer';
+            const big = tier === 'topbins' || tier === 'screamer' || (tier === 'assist' && rec.result.quality > 0.85);
             audio.roar(tier === 'screamer' ? 1 : big ? 0.8 : 0.55);
             live.excite = 1;
             if (big) live.confettiAt = live.clock;
@@ -111,7 +136,7 @@ export function Director() {
       }
     }
 
-    if (s.phase === 'flight' && !live.revealed && live.t >= rec.result.revealT) {
+    if ((s.phase === 'flight' || s.phase === 'cross') && !live.revealed && live.t >= rec.result.revealT) {
       live.revealed = true;
       const tier = rec.result.tier;
       if (!rec.result.isGoal) {
@@ -124,12 +149,13 @@ export function Director() {
     if (live.t >= rec.duration) {
       live.endWait += dt;
       const cur = useGame.getState();
-      if (cur.phase === 'result' && live.endWait > (rec.result.isGoal ? 0.5 : 0.9)) {
-        if (rec.result.isGoal) cur.startReplay();
+      const scored = rec.result.isGoal;
+      if (cur.phase === 'result' && live.endWait > (scored ? 0.5 : 0.9)) {
+        if (scored) cur.startReplay();
         else cur.toSummary();
       } else if (cur.phase === 'replay' && live.endWait > 0.6) {
         cur.toSummary();
-      } else if (cur.phase === 'flight' && !live.revealed) {
+      } else if ((cur.phase === 'flight' || cur.phase === 'cross') && !live.revealed) {
         live.revealed = true;
         cur.reveal();
       }
@@ -142,12 +168,12 @@ export function Director() {
 // Camera
 
 /** Aim camera: behind the ball, pitched down so the goal sits in the upper third and the ball near the bottom. */
-export function aimCamera(B: { x: number; z: number }, g: { x: number; z: number }, distance: number, aspect: number, pos: THREE.Vector3, look: THREE.Vector3) {
-  const back = 5.2;
+export function aimCamera(B: { x: number; z: number }, g: { x: number; z: number }, distance: number, aspect: number, pos: THREE.Vector3, look: THREE.Vector3, height = 2.45, back = 5.2) {
   // Offset slightly toward the taker's side (left of the ball) so he's in shot.
   const side = -0.7;
-  pos.set(B.x - g.x * back - g.z * side, 2.45, B.z - g.z * back + g.x * side);
-  const pitch = 10 * THREE.MathUtils.DEG2RAD;
+  pos.set(B.x - g.x * back - g.z * side, height, B.z - g.z * back + g.x * side);
+  // Higher cameras tilt down further so the action stays in the frame.
+  const pitch = (10 + (height - 2.45) * 3.2) * THREE.MathUtils.DEG2RAD;
   look.set(pos.x + g.x * Math.cos(pitch) * 20, pos.y - Math.sin(pitch) * 20, pos.z + g.z * Math.cos(pitch) * 20);
   // Fit ~15 m of width at the goal, never narrower than 26 degrees (keeps the taker in shot).
   const D = distance + back;
@@ -168,35 +194,41 @@ export function CameraRig() {
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 1 / 20);
     const s = useGame.getState();
-    const B = s.setup.ball;
-    const g = s.setup.toGoal;
+    const B = s.setup.view.from;
+    const g = s.setup.view.dir;
+    const dist = Math.max(8, Math.hypot(B.x, B.z));
     const aspect = size.width / size.height;
-    const baseFov = aimCamera(B, g, s.setup.distance, aspect, tmpPos, tmpLook);
+    const baseFov = aimCamera(B, g, dist, aspect, tmpPos, tmpLook, s.setup.view.height, s.setup.view.back);
     aimLook.copy(tmpLook);
     let fov = baseFov;
     let follow = 6; // smoothing rate
     const replay = s.phase === 'replay';
 
     if (s.phase === 'runup') {
-      const u = Math.min(1, live.runT / RUNUP);
+      const u = Math.min(1, live.runT / (s.setup.runup || RUNUP));
       tmpPos.y -= u * 0.2;
       fov = baseFov - u * 3;
-    } else if (s.record && (s.phase === 'flight' || s.phase === 'result' || s.phase === 'summary') && !replay) {
+    } else if (s.record && (s.phase === 'flight' || s.phase === 'cross' || s.phase === 'result' || s.phase === 'summary') && !replay) {
       const rec = s.record;
       const t = Math.min(live.t, rec.duration);
       ballAt(rec, t, ballOut);
-      const travelled = Math.hypot(ballOut[0] - B.x, ballOut[2] - B.z);
-      const k = Math.min(1, travelled / s.setup.distance);
+      // Headers/volleys: hold the shot and watch the delivery come in until it's struck.
+      const struck = s.setup.controls !== 'timing' || (rec.result.contactT >= 0 && t >= rec.result.contactT);
+      const travelled = struck ? Math.hypot(ballOut[0] - B.x, ballOut[2] - B.z) : 0;
+      const k = Math.min(1, travelled / dist);
+      if (!struck) {
+        tmpLook.lerp(new THREE.Vector3(ballOut[0], Math.max(0.5, ballOut[1]), ballOut[2]), 0.4);
+      }
       // Dolly a little and crane up so we look over the wall.
-      tmpPos.x += g.x * k * Math.min(5, s.setup.distance * 0.15);
-      tmpPos.z += g.z * k * Math.min(5, s.setup.distance * 0.15);
+      tmpPos.x += g.x * k * Math.min(5, dist * 0.15);
+      tmpPos.z += g.z * k * Math.min(5, dist * 0.15);
       tmpPos.y += k * 1.4;
       // Track the ball, but keep the goal in the shot when it flies off.
       const bx = THREE.MathUtils.clamp(ballOut[0], -7, 7);
       const by = THREE.MathUtils.clamp(ballOut[1], 0, 4.5);
       const bz = Math.max(ballOut[2], -1);
-      const w = Math.min(1, k * 1.6);
-      tmpLook.set(
+      const w = struck ? Math.min(1, k * 1.6) : 0;
+      if (struck) tmpLook.set(
         THREE.MathUtils.lerp(aimLook.x, bx, w * 0.8),
         THREE.MathUtils.lerp(aimLook.y, by, w * 0.8),
         THREE.MathUtils.lerp(aimLook.z, bz, w * 0.8),

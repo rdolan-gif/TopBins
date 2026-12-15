@@ -16,6 +16,7 @@ const seed = Number(process.env.SEED ?? 0);
 const act = process.env.ACT ?? 'goal';
 await page.evaluate(({ seed, act }) => {
   const { useGame } = window.__topbins;
+  useGame.getState().setPractice('freekick', 1);
   if (seed) {
     useGame.setState({ seed });
     useGame.getState().retryKick();

@@ -5,7 +5,7 @@ import { live, RUNUP } from '../game/live';
 import { ballAt, keeperAt, wallAt } from '../game/playback';
 import { useGame } from '../game/store';
 import { BALL_R } from '../sim/constants';
-import { previewPath, yawDir } from '../sim/shot';
+import { ACT, MOVER_STRIDE, moverAt, previewPath, rushKeeperAt, yawDir } from '../sim/shot';
 import { randomLook, TEAM_KITS } from '../game/look';
 import { useProfile } from '../game/profile';
 import { buildCharacter, disposeRig, resetPose, Rig } from './character';
@@ -262,11 +262,19 @@ export function Taker() {
   const blob = useMemo(() => makeBlob(1.1), []);
   useFrame(() => {
     const s = useGame.getState();
+    // Headers/volleys: you're one of the movers, not standing over a dead ball.
+    const show = s.setup.controls !== 'timing';
+    rig.root.visible = show;
+    blob.visible = show;
+    if (!show) return;
     const B = s.setup.ball;
+    const runup = s.setup.runup || RUNUP;
     const f = yawDir(s.setup.toGoal, s.yaw);
     const right = new THREE.Vector3(-f.z, 0, f.x);
     const fv = new THREE.Vector3(f.x, 0, f.z);
-    const start = new THREE.Vector3(B.x, 0, B.z).addScaledVector(fv, -1.9).addScaledVector(right, -0.8);
+    // Set pieces: a proper run-up. Open play: one touch and shoot.
+    const short = runup < 0.5;
+    const start = new THREE.Vector3(B.x, 0, B.z).addScaledVector(fv, short ? -0.8 : -1.9).addScaledVector(right, short ? -0.35 : -0.8);
     const plant = new THREE.Vector3(B.x, 0, B.z).addScaledVector(fv, -0.32).addScaledVector(right, -0.3);
     resetPose(rig);
     let pos = start;
@@ -274,7 +282,7 @@ export function Taker() {
     if (s.phase === 'aim' || s.phase === 'power') {
       poseSet(rig, live.clock, s.phase === 'power' ? 1 : 0);
     } else if (s.phase === 'runup') {
-      const u = Math.min(1, live.runT / RUNUP);
+      const u = Math.min(1, live.runT / runup);
       const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
       pos = start.clone().lerp(plant, e);
       face = face.lerp(fv, smooth(Math.max(0, (u - 0.5) / 0.5))).normalize();
@@ -385,14 +393,15 @@ export function Keeper() {
       mode = k[7];
       p = k[6];
     } else {
-      // Pre-strike: shuffle on the line, settling during the run-up.
-      const settle = s.phase === 'runup' ? Math.max(0, 1 - live.runT / (RUNUP * 0.8)) : 1;
-      k[0] = ks.x0 + Math.sin(live.clock * 1.6) * 0.18 * settle;
+      // Pre-strike: shuffle on the line (or, one-on-one, come rushing out to close the angle).
+      const settle = s.phase === 'runup' ? Math.max(0, 1 - live.runT / ((s.setup.runup || RUNUP) * 0.8)) : 1;
+      const at = s.setup.rush ? rushKeeperAt(s.setup, live.aimT) : { x0: ks.x0, z: ks.z };
+      k[0] = at.x0 + (s.setup.rush ? 0 : Math.sin(live.clock * 1.6) * 0.18 * settle);
       k[1] = 0;
-      k[2] = ks.z;
+      k[2] = at.z;
       k[3] = k[0];
       k[4] = 1.9;
-      k[5] = ks.z;
+      k[5] = at.z;
     }
     const F = new THREE.Vector3(k[0], k[1], k[2]);
     const H = new THREE.Vector3(k[3], k[4], k[5]);
@@ -519,4 +528,136 @@ export function BallTrail() {
     mesh.geometry.attributes.color.needsUpdate = true;
   });
   return <primitive object={mesh} />;
+}
+
+// ---------------------------------------------------------------------------
+// Movers: defenders, teammates, the crosser, and you when meeting a cross.
+
+const tmpBall = [0, 0, 0];
+
+function poseIdle(r: Rig, t: number, crouch: number) {
+  r.hips.position.y = r.hipY - 0.05 * crouch + Math.sin(t * 2.4) * 0.008;
+  r.legL.rotation.x = r.legR.rotation.x = -0.18 * crouch;
+  r.kneeL.rotation.x = r.kneeR.rotation.x = 0.4 * crouch;
+  r.torso.rotation.x = 0.18 * crouch;
+  r.armL.rotation.set(-0.2 * crouch, 0, 0.18 + 0.2 * crouch);
+  r.armR.rotation.set(-0.2 * crouch, 0, -0.18 - 0.2 * crouch);
+  r.elbowL.rotation.x = r.elbowR.rotation.x = -0.3 - 0.3 * crouch;
+}
+
+function poseHeader(r: Rig, ft: number) {
+  // Leap, arms up for balance, then snap the head through the ball.
+  r.legL.rotation.x = -0.35;
+  r.legR.rotation.x = 0.25;
+  r.kneeL.rotation.x = 0.9;
+  r.kneeR.rotation.x = 1.2;
+  r.ankleL.rotation.x = r.ankleR.rotation.x = 0.5;
+  r.armL.rotation.set(-0.7, 0, 1.0);
+  r.armR.rotation.set(-0.7, 0, -1.0);
+  r.elbowL.rotation.x = r.elbowR.rotation.x = -0.9;
+  const snap = clamp01((ft + 0.05) / 0.12);
+  r.torso.rotation.x = L(-0.35, 0.3, snap);
+  r.head.rotation.x = L(-0.35, 0.45, snap);
+}
+
+function poseTackle(r: Rig) {
+  r.hips.position.y = r.hipY - 0.55;
+  r.torso.rotation.x = -0.7;
+  r.legR.rotation.x = -1.35;
+  r.kneeR.rotation.x = 0.1;
+  r.legL.rotation.x = -0.4;
+  r.kneeL.rotation.x = 1.4;
+  r.armL.rotation.set(-0.3, 0, 1.1);
+  r.armR.rotation.set(0.6, 0, -0.5);
+}
+
+export function Movers() {
+  const kickNo = useGame((s) => s.kickNo);
+  const setup = useGame((s) => s.setup);
+  const mine = useProfile((s) => s.look);
+  const rigs = useMemo(
+    () =>
+      setup.movers.map((m, i) => {
+        if (m.role === 'hero') return buildCharacter(mine);
+        const kit = m.role === 'def' ? TEAM_KITS.away : TEAM_KITS.home;
+        return buildCharacter(randomLook(setup.seed * 17 + i * 101, kit));
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [kickNo, setup, mine],
+  );
+  const blobs = useMemo(() => rigs.map(() => makeBlob(1)), [rigs]);
+  useEffect(() => () => rigs.forEach(disposeRig), [rigs]);
+  const frame = useMemo(() => new Array(MOVER_STRIDE).fill(0), []);
+
+  useFrame(() => {
+    const s = useGame.getState();
+    const t = shotTime();
+    const rec = s.record;
+    const nm = setup.movers.length;
+    if (t !== null && rec) ballAt(rec, t, tmpBall);
+    else {
+      tmpBall[0] = s.setup.ball.x;
+      tmpBall[1] = s.setup.ball.y;
+      tmpBall[2] = s.setup.ball.z;
+    }
+    rigs.forEach((r, i) => {
+      const m = setup.movers[i];
+      let x: number;
+      let y = 0;
+      let z: number;
+      let face: number;
+      let running: boolean;
+      let act: number = ACT.none;
+      if (t === null || !rec) {
+        const p = moverAt(m, 0, m.pre ? live.aimT : 0);
+        x = p.x;
+        z = p.z;
+        face = p.face;
+        running = p.running;
+      } else {
+        // Interpolate the recorded track.
+        const f = Math.max(0, Math.min(rec.frames - 1, t * rec.fps));
+        const i0 = Math.floor(f);
+        const i1 = Math.min(rec.frames - 1, i0 + 1);
+        const a = f - i0;
+        for (let k = 0; k < MOVER_STRIDE; k++) {
+          const v0 = rec.movers[(i0 * nm + i) * MOVER_STRIDE + k];
+          const v1 = rec.movers[(i1 * nm + i) * MOVER_STRIDE + k];
+          frame[k] = k === 3 ? v0 : v0 * (1 - a) + v1 * a;
+        }
+        x = frame[0];
+        y = frame[1];
+        z = frame[2];
+        face = frame[3];
+        running = frame[4] > 0.5;
+        act = rec.movers[(Math.round(f) * nm + i) * MOVER_STRIDE + 5];
+      }
+      resetPose(r);
+      // Who struck the ball, and when.
+      const actT = m.role === 'crosser' ? 0 : rec && rec.result.contactBy === i ? rec.result.contactT : m.role === 'hero' ? live.tapT : -1;
+      const ft = t !== null ? t - actT : -1;
+      if (act === ACT.header) poseHeader(r, ft);
+      else if (act === ACT.kick && t !== null) {
+        if (ft < 0) poseRun(r, 1, clamp01(1 + ft / 0.2));
+        else poseStrike(r, ft);
+      } else if (act === ACT.tackle) poseTackle(r);
+      else if (running) poseRun(r, (live.clock * 0.6 + i * 0.37) % 1, 0);
+      else poseIdle(r, live.clock + i, m.role === 'def' ? 1 : 0.4);
+      if (!running && act === ACT.none) face = Math.atan2(tmpBall[0] - x, tmpBall[2] - z);
+      r.root.position.set(x, y, z);
+      r.root.rotation.y = face;
+      blobs[i].position.set(x, 0.015, z);
+      blobs[i].scale.setScalar(0.9 - y * 0.5);
+    });
+  });
+  return (
+    <group>
+      {rigs.map((r, i) => (
+        <group key={i}>
+          <primitive object={r.root} />
+          <primitive object={blobs[i]} />
+        </group>
+      ))}
+    </group>
+  );
 }
