@@ -4,8 +4,9 @@ A 3D, phone-first football career roguelike. Take your chances (free kicks, pena
 
 See [DESIGN.md](DESIGN.md) for the full design and build plan.
 
-## Status: Milestone 2, all match moments
+## Status: Milestone 3, matches
 
+- Matches: your fictional club against a generated opponent. You get 3–6 moments placed in a simulated 90 minutes; a ticker runs the clock between them, background goals come from team strengths, and full time gives the score and your match rating (with player of the match). Goals get a celebration (knee slide, aeroplane, badge kiss, the shush).
 - Moments: free kick, penalty, edge of the box (defenders closing), one-on-one (keeper rushing out), corner (deliver for a teammate), header and volley (time your contact), through ball (weight it for a runner). Tap the title to pick a moment and a league level (1–5).
 - Drag to aim (only the first few metres of the path are previewed), tap the ball widget to choose the contact point (curl, dip, lift, knuckle), hit **STRIKE**, then tap to stop the power meter in the sweet-spot band.
 - Deterministic ball sim (`src/sim/`): gravity, quadratic drag, Magnus force, knuckle wobble, bounce/roll, posts, crossbar, net, a jumping wall and a diving keeper. No React or Three.js in there.

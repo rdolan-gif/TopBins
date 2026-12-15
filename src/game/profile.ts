@@ -26,14 +26,33 @@ function load(): Look {
   }
 }
 
+export type CelebrationChoice = 'random' | 'slide' | 'aeroplane' | 'badge' | 'shush';
+
 interface Profile {
   look: Look;
+  celebration: CelebrationChoice;
+  setCelebration: (c: CelebrationChoice) => void;
   setLook: (l: Look) => void;
   randomise: () => void;
 }
 
 export const useProfile = create<Profile>((set, get) => ({
   look: load(),
+  celebration: (() => {
+    try {
+      return (localStorage.getItem('topbins.celebration') as CelebrationChoice) || 'random';
+    } catch {
+      return 'random' as CelebrationChoice;
+    }
+  })(),
+  setCelebration: (c) => {
+    try {
+      localStorage.setItem('topbins.celebration', c);
+    } catch {
+      /* private mode */
+    }
+    set({ celebration: c });
+  },
   setLook: (look) => {
     try {
       localStorage.setItem(KEY, JSON.stringify(look));

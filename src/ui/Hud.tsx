@@ -5,6 +5,7 @@ import { Mode, useGame } from '../game/store';
 import { DEG } from '../sim/math';
 import { MOMENT_NAMES, MOMENT_TYPES } from '../sim/moments';
 import type { ShotSetup } from '../sim/shot';
+import { LiveScore, Screens } from './Screens';
 
 const YAW_PER_PX = 0.085 * DEG;
 const ELEV_PER_PX = 0.065 * DEG;
@@ -281,6 +282,7 @@ function TopBar() {
   const goals = useGame((s) => s.goals);
   const shots = useGame((s) => s.shots);
   const league = useGame((s) => s.league);
+  const inMatch = useGame((s) => !!s.match);
   const [muted, setMuted] = useState(false);
   return (
     <div className="topbar">
@@ -288,11 +290,13 @@ function TopBar() {
         <span className="k">SCORE</span>
         <span className="v">{score.toLocaleString()}</span>
       </div>
-      <button className="center-info" onClick={() => useGame.getState().openPractice(true)} aria-label="Practice settings">
+      <button className="center-info" onClick={() => !inMatch && useGame.getState().openPractice(true)} aria-label={inMatch ? setup.title : 'Practice settings'}>
+        {inMatch && <LiveScore />}
         <div className="moment">{setup.title}</div>
-        <div className="dist">{setup.type === 'corner' || setup.type === 'pass' ? '' : `${setup.distance.toFixed(0)}m`}</div>
+        <div className="dist">{setup.type === 'corner' || setup.type === 'pass' || inMatch ? '' : `${setup.distance.toFixed(0)}m`}</div>
         <div className="sub">
-          {subtitle(setup)} · L{league} ▾
+          {subtitle(setup)}
+          {inMatch ? '' : ` · L${league} ▾`}
         </div>
       </button>
       <div className={`pill streak ${streak >= 3 ? 'hot' : ''}`}>
@@ -313,9 +317,11 @@ function TopBar() {
       >
         {muted ? '🔇' : '🔊'}
       </button>
-      <a className="locker-link" href="#locker">
-        Locker
-      </a>
+      {!inMatch && (
+        <button className="locker-link" onClick={() => useGame.getState().goHome()}>
+          Menu
+        </button>
+      )}
     </div>
   );
 }
@@ -337,6 +343,7 @@ function ResultBanner() {
   const banner = useGame((s) => s.banner);
   const phase = useGame((s) => s.phase);
   if (!banner || (phase !== 'result' && phase !== 'summary' && phase !== 'replay')) return null;
+  // (hidden while you celebrate)
   return (
     <div className={`banner tier-${banner.tier} ${phase === 'replay' ? 'small' : ''}`}>
       <div className="label">{banner.label}</div>
@@ -354,6 +361,12 @@ function ResultBanner() {
 
 function ReplayTag() {
   const phase = useGame((s) => s.phase);
+  if (phase === 'celebrate')
+    return (
+      <button className="skip" onClick={() => useGame.getState().startReplay()}>
+        SKIP ▸▸
+      </button>
+    );
   if (phase !== 'replay') return null;
   return (
     <>
@@ -370,8 +383,20 @@ function ReplayTag() {
 function Summary() {
   const phase = useGame((s) => s.phase);
   const banner = useGame((s) => s.banner);
+  const inMatch = useGame((s) => !!s.match);
   if (phase !== 'summary') return null;
   const goal = banner && ['goal', 'topbins', 'screamer', 'assist'].includes(banner.tier);
+  if (inMatch)
+    return (
+      <div className="summary">
+        <button className="btn ghost" onClick={() => useGame.getState().startReplay()}>
+          ⟲ Replay
+        </button>
+        <button className="btn go" onClick={() => useGame.getState().continueMatch()}>
+          Continue ▸
+        </button>
+      </div>
+    );
   return (
     <div className="summary">
       <button className="btn ghost" onClick={() => useGame.getState().startReplay()}>
@@ -404,6 +429,13 @@ function Flash() {
 }
 
 export function Hud() {
+  const screen = useGame((s) => s.screen);
+  if (screen !== 'play')
+    return (
+      <div className="hud">
+        <Screens />
+      </div>
+    );
   return (
     <div className="hud">
       <GestureLayer />

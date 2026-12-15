@@ -6,13 +6,16 @@ import { ballAt, keeperAt, wallAt } from '../game/playback';
 import { useGame } from '../game/store';
 import { BALL_R } from '../sim/constants';
 import { ACT, MOVER_STRIDE, moverAt, previewPath, rushKeeperAt, yawDir } from '../sim/shot';
-import { randomLook, TEAM_KITS } from '../game/look';
+import { Look, randomLook, TeamKit } from '../game/look';
 import { useProfile } from '../game/profile';
 import { buildCharacter, disposeRig, resetPose, Rig } from './character';
 import { ballTexture } from './textures';
 
 // ---------------------------------------------------------------------------
 // Shared helpers
+
+/** Your look, in your club's colours (keeping your own shirt number). */
+export const inKit = (look: Look, kit: TeamKit): Look => ({ ...look, kit: { ...kit, number: look.kit.number } });
 
 const UP = new THREE.Vector3(0, 1, 0);
 const tmpV = new THREE.Vector3();
@@ -257,13 +260,14 @@ function poseStrike(r: Rig, ft: number) {
 
 export function Taker() {
   const look = useProfile((s) => s.look);
-  const rig = useMemo(() => buildCharacter(look), [look]);
+  const kit = useGame((s) => s.kits.mine);
+  const rig = useMemo(() => buildCharacter(inKit(look, kit)), [look, kit]);
   useEffect(() => () => disposeRig(rig), [rig]);
   const blob = useMemo(() => makeBlob(1.1), []);
   useFrame(() => {
     const s = useGame.getState();
     // Headers/volleys: you're one of the movers, not standing over a dead ball.
-    const show = s.setup.controls !== 'timing';
+    const show = s.setup.controls !== 'timing' && s.phase !== 'celebrate';
     rig.root.visible = show;
     blob.visible = show;
     if (!show) return;
@@ -311,12 +315,11 @@ export function Taker() {
 export function Wall() {
   const kickNo = useGame((s) => s.kickNo);
   const setup = useGame((s) => s.setup);
+  const opp = useGame((s) => s.kits.opp);
   const rigs = useMemo(() => {
-    return setup.wall.players.map((_, i) =>
-      buildCharacter(randomLook(setup.seed * 31 + i * 7919, TEAM_KITS.away)),
-    );
+    return setup.wall.players.map((_, i) => buildCharacter(randomLook(setup.seed * 31 + i * 7919, opp)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kickNo, setup]);
+  }, [kickNo, setup, opp]);
   const blobs = useMemo(() => rigs.map(() => makeBlob(1)), [rigs]);
   useEffect(() => () => rigs.forEach(disposeRig), [rigs]);
 
@@ -374,7 +377,9 @@ export function Wall() {
 // Keeper
 
 export function Keeper() {
-  const rig = useMemo(() => buildCharacter(randomLook(4242, TEAM_KITS.keeper, { keeper: true })), []);
+  const gk = useGame((s) => s.kits.oppKeeper);
+  const rig = useMemo(() => buildCharacter(randomLook(4242, gk, { keeper: true })), [gk]);
+  useEffect(() => () => disposeRig(rig), [rig]);
   const blob = useMemo(() => makeBlob(1.3), []);
   const k = useMemo(() => new Array(8).fill(0), []);
   const ballOut = useMemo(() => [0, 0, 0], []);
@@ -575,15 +580,16 @@ export function Movers() {
   const kickNo = useGame((s) => s.kickNo);
   const setup = useGame((s) => s.setup);
   const mine = useProfile((s) => s.look);
+  const kits = useGame((s) => s.kits);
   const rigs = useMemo(
     () =>
       setup.movers.map((m, i) => {
-        if (m.role === 'hero') return buildCharacter(mine);
-        const kit = m.role === 'def' ? TEAM_KITS.away : TEAM_KITS.home;
+        if (m.role === 'hero') return buildCharacter(inKit(mine, kits.mine));
+        const kit = m.role === 'def' ? kits.opp : kits.mine;
         return buildCharacter(randomLook(setup.seed * 17 + i * 101, kit));
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [kickNo, setup, mine],
+    [kickNo, setup, mine, kits],
   );
   const blobs = useMemo(() => rigs.map(() => makeBlob(1)), [rigs]);
   useEffect(() => () => rigs.forEach(disposeRig), [rigs]);
@@ -602,6 +608,7 @@ export function Movers() {
     }
     rigs.forEach((r, i) => {
       const m = setup.movers[i];
+      r.root.visible = !(m.role === 'hero' && s.phase === 'celebrate');
       let x: number;
       let y = 0;
       let z: number;

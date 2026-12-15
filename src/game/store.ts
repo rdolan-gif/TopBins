@@ -1,10 +1,26 @@
 import { create } from 'zustand';
 import { DEG } from '../sim/math';
+import { Club, generateClub, MatchPlan, Outcome, planMatch } from '../sim/match';
 import { generateMoment, randomMomentType } from '../sim/moments';
 import { MomentType, ShotInput, ShotRecord, ShotSetup, simulateShot, Tier } from '../sim/shot';
 import { live } from './live';
+import { TEAM_KITS, TeamKit } from './look';
 
-export type Phase = 'aim' | 'power' | 'runup' | 'cross' | 'flight' | 'result' | 'replay' | 'summary';
+export type Phase = 'aim' | 'power' | 'runup' | 'cross' | 'flight' | 'result' | 'celebrate' | 'replay' | 'summary';
+export type Screen = 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime';
+
+export interface Kits {
+  mine: TeamKit;
+  opp: TeamKit;
+  oppKeeper: TeamKit;
+}
+
+export interface MatchState {
+  plan: MatchPlan;
+  idx: number; // next / current moment
+  outcomes: Outcome[];
+  shownMinute: number; // how far the ticker has run
+}
 export type Mode = MomentType | 'mixed';
 
 export interface Banner {
@@ -15,6 +31,10 @@ export interface Banner {
 }
 
 interface GameState {
+  screen: Screen;
+  club: Club;
+  match: MatchState | null;
+  kits: Kits;
   phase: Phase;
   seed: number;
   setup: ShotSetup;
@@ -49,6 +69,14 @@ interface GameState {
   retryKick: () => void;
   setPractice: (mode: Mode, league: number) => void;
   openPractice: (open: boolean) => void;
+  goHome: () => void;
+  startPractice: () => void;
+  newMatch: () => void;
+  kickOff: () => void;
+  playMoment: () => void;
+  continueMatch: () => void;
+  celebrate: () => void;
+  setShownMinute: (m: number) => void;
 }
 
 const loadNum = (k: string, d: number) => {
@@ -114,6 +142,15 @@ function resetLive() {
 
 const firstSeed = newSeed();
 
+const PRACTICE_KITS: Kits = { mine: TEAM_KITS.home, opp: TEAM_KITS.away, oppKeeper: TEAM_KITS.keeper };
+
+/** Your club: generated once, kept on this device, at your current league level. */
+function loadClub(league: number): Club {
+  const seed = loadNum('topbins.clubSeed', 0) || ((Math.random() * 1e9) | 0);
+  saveVal('topbins.clubSeed', seed);
+  return generateClub(seed, league);
+}
+
 export const useGame = create<GameState>((set, get) => {
   const input = (extra: Partial<ShotInput> = {}): ShotInput => {
     const s = get();
@@ -121,6 +158,10 @@ export const useGame = create<GameState>((set, get) => {
   };
   return {
     ...freshKick(firstSeed, 0, loadMode(), loadNum('topbins.league', 1)),
+    screen: 'home',
+    club: loadClub(loadNum('topbins.league', 1)),
+    match: null,
+    kits: PRACTICE_KITS,
     mode: loadMode(),
     league: loadNum('topbins.league', 1),
     score: 0,
@@ -216,6 +257,11 @@ export const useGame = create<GameState>((set, get) => {
       }
       const best = Math.max(s.best, streak);
       if (best !== s.best) saveVal('topbins.best', best);
+      if (s.match) {
+        const m = s.match.plan.moments[s.match.idx];
+        const outcome: Outcome = { minute: m.minute, type: m.type, tier: r.tier, label: r.label, goal: r.isGoal && !r.assist, assist: r.assist };
+        set({ match: { ...s.match, outcomes: [...s.match.outcomes, outcome] } });
+      }
       set({
         phase: 'result',
         banner: { label: r.label, tier: r.tier, points, lines: lines.slice(0, 4) },
@@ -257,8 +303,69 @@ export const useGame = create<GameState>((set, get) => {
       const s = get();
       resetLive();
       live.netHits.length = 0;
-      set({ mode, league, practiceOpen: false, ...freshKick(newSeed(), s.streak, mode, league), kickNo: s.kickNo + 1 });
+      set({ screen: 'play', match: null, kits: PRACTICE_KITS, mode, league, practiceOpen: false, ...freshKick(newSeed(), s.streak, mode, league), kickNo: s.kickNo + 1 });
     },
     openPractice: (open) => set({ practiceOpen: open }),
+    goHome: () => {
+      resetLive();
+      set({ screen: 'home', match: null, practiceOpen: false });
+    },
+    startPractice: () => {
+      const s = get();
+      resetLive();
+      live.netHits.length = 0;
+      set({ screen: 'play', match: null, kits: PRACTICE_KITS, ...freshKick(newSeed(), s.streak, s.mode, s.league), kickNo: s.kickNo + 1 });
+    },
+    newMatch: () => {
+      const s = get();
+      const club = s.club.tier === s.league ? s.club : { ...s.club, tier: s.league };
+      const plan = planMatch(newSeed(), club);
+      set({
+        club,
+        screen: 'prematch',
+        match: { plan, idx: 0, outcomes: [], shownMinute: 0 },
+        kits: { mine: club.kit, opp: plan.opp.kit, oppKeeper: plan.opp.keeperKit },
+      });
+    },
+    kickOff: () => set({ screen: 'interlude' }),
+    playMoment: () => {
+      const s = get();
+      if (!s.match) return;
+      const m = s.match.plan.moments[s.match.idx];
+      const setup = generateMoment(m.type, m.seed, s.match.plan.level);
+      resetLive();
+      live.netHits.length = 0;
+      const contact = m.type === 'corner' ? { x: 0.5, y: -0.1 } : m.type === 'header' || m.type === 'pass' ? { x: 0, y: 0 } : { x: 0.45, y: 0 };
+      set({
+        screen: 'play',
+        seed: m.seed,
+        setup,
+        yaw: 0,
+        elev: setup.aimElev,
+        contact,
+        contactSet: false,
+        record: null,
+        banner: null,
+        perfect: null,
+        phase: 'aim',
+        kickNo: s.kickNo + 1,
+      });
+    },
+    continueMatch: () => {
+      const s = get();
+      if (!s.match) return;
+      resetLive();
+      const idx = s.match.idx + 1;
+      const done = idx >= s.match.plan.moments.length;
+      set({ match: { ...s.match, idx }, screen: done ? 'fulltime' : 'interlude', phase: 'aim', record: null, banner: null });
+    },
+    celebrate: () => {
+      live.celebT = 0;
+      set({ phase: 'celebrate' });
+    },
+    setShownMinute: (m) => {
+      const s = get();
+      if (s.match) set({ match: { ...s.match, shownMinute: m } });
+    },
   };
 });

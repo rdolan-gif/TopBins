@@ -28,6 +28,7 @@ export const live = {
   aimDirty: true,
   aimT: 0, // seconds spent lining it up (open play: the defenders keep coming)
   tapT: -1, // header/volley: when you tapped (sim time)
+  celebT: 0, // celebration clock
 };
 
 export const RUNUP = 0.85;

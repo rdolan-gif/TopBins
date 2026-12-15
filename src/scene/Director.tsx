@@ -3,6 +3,7 @@ import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { audio } from '../game/audio';
 import { live, RUNUP } from '../game/live';
+import { CELEBRATE_SECONDS, celebrationCamera, celebState } from './Celebration';
 import { ballAt } from '../game/playback';
 import { useGame } from '../game/store';
 
@@ -63,6 +64,11 @@ export function Director() {
     }
     const rec = s.record;
     if (!rec) return;
+    if (s.phase === 'celebrate') {
+      // The Celebration component runs its own clock; hand over to the replay when it's done.
+      if (live.celebT >= CELEBRATE_SECONDS) s.startReplay();
+      return;
+    }
     const playing = s.phase === 'flight' || s.phase === 'cross' || s.phase === 'replay' || (s.phase === 'result' && live.t < rec.duration);
     if (!playing && s.phase !== 'result') return;
 
@@ -151,7 +157,9 @@ export function Director() {
       const cur = useGame.getState();
       const scored = rec.result.isGoal;
       if (cur.phase === 'result' && live.endWait > (scored ? 0.5 : 0.9)) {
-        if (scored) cur.startReplay();
+        // Your own goal: celebrate first. A teammate's goal from your assist: straight to the replay.
+        if (scored && !rec.result.assist) cur.celebrate();
+        else if (scored) cur.startReplay();
         else cur.toSummary();
       } else if (cur.phase === 'replay' && live.endWait > 0.6) {
         cur.toSummary();
@@ -257,6 +265,10 @@ export function CameraRig() {
         );
         follow = 4 + p * 6;
       }
+    } else if (s.phase === 'celebrate') {
+      celebrationCamera(live.celebT, celebState.pos, celebState.side, tmpPos, tmpLook);
+      fov = 48;
+      follow = live.celebT < 0.1 ? 60 : 6;
     } else if (replay && s.record) {
       // Second angle: from behind the goal, looking back up the pitch past the keeper.
       const rec = s.record;
@@ -273,8 +285,16 @@ export function CameraRig() {
       follow = 10;
     }
 
+    if (s.screen !== 'play') {
+      // Menus: a slow orbit over the stadium.
+      const a = live.clock * 0.06;
+      tmpPos.set(Math.sin(a) * 26, 11 + Math.sin(a * 0.7) * 2, 30 + Math.cos(a) * 8);
+      tmpLook.set(0, 1.5, 6);
+      fov = 50;
+      follow = 2;
+    }
     const st = state.current;
-    const snap = !st.init || (replay && st.lastPhase !== 'replay');
+    const snap = !st.init || (replay && st.lastPhase !== 'replay') || (s.phase === 'celebrate' && st.lastPhase !== 'celebrate');
     st.lastPhase = s.phase;
     if (snap) {
       st.pos.copy(tmpPos);
