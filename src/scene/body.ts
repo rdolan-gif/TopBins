@@ -33,16 +33,16 @@ export const BODY_SPECS: Record<BodyKind, BodySpec> = {
     torsoLen: 0.385,
     neckLen: 0.09,
     headR: [0.165, 0.18, 0.168],
-    shoulderHalf: 0.172,
+    shoulderHalf: 0.18,
     hipHalf: 0.072,
-    chest: [0.128, 0.125, 0.08],
+    chest: [0.13, 0.13, 0.078],
     waist: [0.108, 0.12, 0.074],
     pelvis: [0.12, 0.085, 0.082],
     thighR: [0.048, 0.04],
     shinR: [0.039, 0.032],
     armR: [0.034, 0.03],
     foreR: [0.029, 0.026],
-    armLen: [0.25, 0.23],
+    armLen: [0.27, 0.24],
     armAngle: 0.5,
   },
   // Grown pro: broader, longer, a touch heavier, head relatively smaller.
@@ -123,18 +123,22 @@ function prims(s: BodySpec, j: Joints): Prim[] {
   const out: Prim[] = [];
   const add = (f: SDF, k: number, bone: BoneName, fam: Family, head = false) => out.push({ f, k, bone: B(bone), fam, head });
   const hipY = s.legLen;
-  // Core.
-  add(ellipsoid([0, j.shoulderY - s.chest[1] * 0.62, 0], s.chest), 0, 'torso', 0);
-  add(roundCone([-s.shoulderHalf + 0.02, j.shoulderY - 0.01, 0], [s.shoulderHalf - 0.02, j.shoulderY - 0.01, 0], s.armR[0] * 1.3, s.armR[0] * 1.3), 0.05, 'torso', 0);
-  add(ellipsoid([0, hipY + 0.14, 0], s.waist), 0.07, 'body', 0);
-  add(ellipsoid([0, hipY + 0.02, 0], s.pelvis), 0.05, 'hips', 0);
-  add(roundCone([0, j.shoulderY, 0], [0, j.neckTop, 0], s.armR[0] * 1.25, s.armR[0] * 1.15), 0.04, 'torso', 0);
+  const sy = j.shoulderY;
+  const ar = s.armR[0];
+  // Core: ribcage tapering to the waist, pelvis, neck.
+  add(ellipsoid([0, sy - s.chest[1] * 0.62, 0.004], s.chest), 0, 'torso', 0);
+  add(ellipsoid([0, hipY + 0.14, 0], s.waist), 0.08, 'body', 0);
+  add(ellipsoid([0, hipY + 0.02, -0.004], s.pelvis), 0.06, 'hips', 0);
+  add(roundCone([0, sy - 0.02, -0.006], [0, j.neckTop, 0], ar * 1.3, ar * 1.15), 0.045, 'torso', 0);
+  // Trapezius: shoulders slope down from the neck instead of a flat bar.
+  for (const sx of [-1, 1]) add(roundCone([sx * 0.03, sy + 0.025, -0.01], [sx * (s.shoulderHalf - 0.01), sy - 0.008, 0], ar * 1.05, ar * 1.15), 0.05, 'torso', 0);
   // Head: big rounded ellipsoid, nose, ears.
   const h = j.headC;
   add(ellipsoid(h, s.headR), 0.045, 'head', 0, true);
-  add(sphere([0, h[1] - 0.028, h[2] + s.headR[2] - 0.004], 0.021), 0.018, 'head', 0, true);
-  for (const sx of [-1, 1]) add(ellipsoid([sx * (s.headR[0] - 0.004), h[1] - 0.005, h[2] - 0.01], [0.024, 0.038, 0.028]), 0.014, 'head', 0, true);
-  // Arms: short sleeve, upper arm, forearm, mitten hand.
+  add(ellipsoid([0, h[1] - 0.03, h[2] + s.headR[2] - 0.006], [0.019, 0.024, 0.02]), 0.018, 'head', 0, true);
+  for (const sx of [-1, 1]) add(ellipsoid([sx * (s.headR[0] - 0.004), h[1] - 0.01, h[2] - 0.012], [0.022, 0.036, 0.026]), 0.014, 'head', 0, true);
+  // Arms: rounded deltoid, loose sleeve, upper arm tapering to the elbow, forearm fuller
+  // near the elbow, mitten hand.
   for (const sx of [-1, 1] as const) {
     const L = sx > 0;
     const sh: Vec3 = [sx * j.shoulder[0], j.shoulder[1], 0];
@@ -142,22 +146,35 @@ function prims(s: BodySpec, j: Joints): Prim[] {
     const wr: Vec3 = [sx * j.wrist[0], j.wrist[1], 0];
     const d: Vec3 = [sx * j.armDir[0], j.armDir[1], 0];
     const at = (p: Vec3, t: number): Vec3 => [p[0] + d[0] * t, p[1] + d[1] * t, p[2]];
-    add(roundCone(sh, at(sh, 0.12), s.armR[0] * 1.45, s.armR[0] * 1.35), 0.035, L ? 'armL' : 'armR', 1);
-    add(roundCone(sh, el, s.armR[0], s.armR[1]), 0.02, L ? 'armL' : 'armR', 1);
-    add(roundCone(el, wr, s.foreR[0], s.foreR[1]), 0.02, L ? 'elbowL' : 'elbowR', 1);
-    // Rounded mitten hand.
-    add(ellipsoid(at(wr, 0.038), [s.foreR[1] * 1.45, s.foreR[1] * 1.75, s.foreR[1] * 1.25]), 0.02, L ? 'elbowL' : 'elbowR', 1);
+    const up = L ? 'armL' : 'armR';
+    const lo = L ? 'elbowL' : 'elbowR';
+    add(sphere(at(sh, 0.012), ar * 1.4), 0.035, up, 1);
+    add(roundCone(at(sh, 0.01), at(sh, 0.11), ar * 1.38, ar * 1.32), 0.02, up, 1);
+    add(roundCone(sh, el, ar * 1.05, s.armR[1] * 0.92), 0.02, up, 1);
+    add(roundCone(at(el, 0.005), wr, s.foreR[0] * 1.1, s.foreR[1] * 0.85), 0.025, lo, 1);
+    add(ellipsoid(at(wr, 0.036), [s.foreR[1] * 1.35, s.foreR[1] * 1.7, s.foreR[1] * 1.2]), 0.02, lo, 1);
   }
-  // Legs: shorts, thigh, shin, rounded boot.
+  // Legs: shorts hanging like fabric, thigh tapering to a small knee, calf, slim ankle, boot.
   for (const sx of [-1, 1] as const) {
     const L = sx > 0;
     const hp: Vec3 = [sx * j.hip[0], hipY, 0];
     const kn: Vec3 = [sx * j.knee[0], j.knee[1], 0];
     const an: Vec3 = [sx * j.footX, j.ankleY, 0];
-    add(roundCone([hp[0], hipY + 0.02, 0], [sx * (j.hip[0] + 0.006), hipY - 0.17, 0], s.thighR[0] * 1.45, s.thighR[0] * 1.4), 0.04, L ? 'legL' : 'legR', 2);
-    add(roundCone(hp, kn, s.thighR[0], s.thighR[1]), 0.02, L ? 'legL' : 'legR', 2);
-    add(roundCone(kn, an, s.shinR[0], s.shinR[1]), 0.02, L ? 'kneeL' : 'kneeR', 2);
-    add(ellipsoid([sx * j.footX, 0.052, 0.035], [0.05, 0.052, 0.11]), 0.025, L ? 'kneeL' : 'kneeR', 2);
+    const upper = L ? 'legL' : 'legR';
+    const lower = L ? 'kneeL' : 'kneeR';
+    const tr = s.thighR[0];
+    add(roundCone([hp[0] * 0.9, hipY + 0.02, 0], [sx * (j.hip[0] + 0.01), hipY - 0.16, 0], tr * 1.32, tr * 1.3), 0.035, upper, 2);
+    add(roundCone(hp, kn, tr * 1.12, s.thighR[1] * 1.02), 0.03, upper, 2);
+    add(sphere([kn[0], kn[1], 0.006], s.shinR[0] * 1.05), 0.02, lower, 2);
+    const calf: Vec3 = [kn[0], kn[1] - (kn[1] - an[1]) * 0.35, -0.008];
+    add(roundCone([kn[0], kn[1] - 0.03, -0.004], calf, s.shinR[0], s.shinR[0] * 1.06), 0.03, lower, 2);
+    add(roundCone(calf, an, s.shinR[0] * 1.04, s.shinR[1] * 0.85), 0.03, lower, 2);
+    // Boot: heel, mid-foot and a lower, slightly pointed toe; the sole is cut flat at y = 0.
+    const fx = sx * j.footX;
+    add(ellipsoid([fx, 0.048, -0.012], [0.041, 0.05, 0.055]), 0.03, lower, 2);
+    add(ellipsoid([fx, 0.036, 0.055], [0.043, 0.038, 0.07]), 0.03, lower, 2);
+    add(ellipsoid([fx, 0.026, 0.1], [0.034, 0.026, 0.045]), 0.025, lower, 2);
+    add(roundCone([fx, 0.05, 0], an, 0.04, s.shinR[1] * 0.95), 0.025, lower, 2);
   }
   return out;
 }
@@ -242,7 +259,7 @@ export function bodyData(kind: BodyKind): BodyData {
   const f: SDF = (x, y, z) => {
     let d = ps[0].f(x, y, z);
     for (let i = 1; i < ps.length; i++) d = smin(d, ps[i].f(x, y, z), ps[i].k);
-    return d;
+    return Math.max(d, -y); // flat soles
   };
   const top = j.headC[1] + spec.headR[1] + 0.03;
   const reach = j.wrist[0] + 0.12;
@@ -327,6 +344,14 @@ export function hairGeometry(kind: BodyKind, style: HairStyle | 'beard'): THREE.
   const hc = j.headC;
   // Head-relative coordinates.
   const shell = (th: number): SDF => ellipsoid([0, 0, 0], [rx + th, ry + th, rz + th]);
+  // Volume that varies over the head: full on top, tapering to short sides and nape.
+  const head0 = ellipsoid([0, 0, 0], [rx, ry, rz]);
+  const sstep = (e0: number, e1: number, v: number) => {
+    const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0)));
+    return t * t * (3 - 2 * t);
+  };
+  const styled = (top: number, side: number, frontLift = 0.006): SDF => (x, y, z) =>
+    head0(x, y, z) - (side + (top - side) * sstep(-0.02, ry * 0.85, y) + frontLift * sstep(0, rz, z) * sstep(0.03, ry, y));
   // Hairline: high at the forehead, down to the nape at the back.
   const hairline = (front: number, back: number) => (x: number, y: number, z: number) => {
     const zf = Math.max(0, z / rz);
@@ -336,11 +361,12 @@ export function hairGeometry(kind: BodyKind, style: HairStyle | 'beard'): THREE.
   };
   const cut = (a: SDF, m: SDF): SDF => (x, y, z) => Math.max(a(x, y, z), m(x, y, z));
   const join = (a: SDF, b: SDF, k = 0.02): SDF => (x, y, z) => smin(a(x, y, z), b(x, y, z), k);
-  const crop = (th: number, front = 0.075) => cut(shell(th), hairline(front, 0.075));
+  // Hairline with a shaped nape and short sideburns in front of the ears.
+  const crop = (th: number, front = 0.075) => cut(styled(th * 1.45, th * 0.35), hairline(front, 0.075));
   let f: SDF;
   switch (style) {
     case 'buzz':
-      f = crop(0.009, 0.08);
+      f = cut(styled(0.009, 0.004, 0), hairline(0.08, 0.075));
       break;
     case 'crop':
       f = crop(0.022);
@@ -355,7 +381,7 @@ export function hairGeometry(kind: BodyKind, style: HairStyle | 'beard'): THREE.
       f = cut(cut(shell(0.06), (x) => Math.abs(x) - 0.028), (_x, y) => -(y + 0.02));
       break;
     case 'afro':
-      f = cut(ellipsoid([0, 0.035, -0.01], [rx + 0.06, ry + 0.06, rz + 0.06]), hairline(0.075, 0.06));
+      f = cut(ellipsoid([0, 0.045, -0.012], [rx + 0.065, ry + 0.07, rz + 0.06]), hairline(0.075, 0.06));
       break;
     case 'spikes': {
       let g = crop(0.018);
@@ -373,7 +399,7 @@ export function hairGeometry(kind: BodyKind, style: HairStyle | 'beard'): THREE.
     }
     case 'long':
       // Down to the nape and over the ears, but kept off the face.
-      f = cut(shell(0.03), (_x, y, z) => Math.max(-(y + 0.2), z > 0.02 ? -(y - (0.01 + 0.075 * (z / rz))) : -1));
+      f = cut(styled(0.04, 0.026), (_x, y, z) => Math.max(-(y + 0.2), z > 0.02 ? -(y - (0.01 + 0.075 * (z / rz))) : -1));
       break;
     case 'bun':
       f = join(crop(0.02), sphere([0, ry * 0.75, -rz * 0.75], 0.055), 0.03);

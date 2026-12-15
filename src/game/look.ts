@@ -4,9 +4,9 @@
 import { rng } from '../sim/math';
 
 export const HAIR_STYLES = ['bald', 'buzz', 'crop', 'fringe', 'quiff', 'mohawk', 'afro', 'spikes', 'long', 'bun', 'curtains'] as const;
-export const EYES = ['oval', 'dot', 'narrow', 'happy', 'sleepy'] as const;
+export const EYES = ['oval', 'dot', 'narrow', 'happy', 'sleepy', 'focused'] as const;
 export const BROWS = ['flat', 'angry', 'worried', 'thick', 'arched', 'none'] as const;
-export const MOUTHS = ['line', 'smile', 'grin', 'frown', 'smirk', 'o'] as const;
+export const MOUTHS = ['line', 'smile', 'grin', 'frown', 'smirk', 'o', 'open'] as const;
 export const FACIAL = ['none', 'stubble', 'moustache', 'goatee', 'beard'] as const;
 export const PATTERNS = ['plain', 'stripes', 'hoops', 'halves', 'sash', 'sleeves', 'band'] as const;
 

@@ -55,10 +55,10 @@ const FH = Math.round((FW * (FACE_RECT.top - FACE_RECT.bottom)) / FACE_RECT.w);
 const fx = (x: number) => (x / FACE_RECT.w + 0.5) * FW;
 const fy = (y: number) => ((FACE_RECT.top - y) / (FACE_RECT.top - FACE_RECT.bottom)) * FH;
 
-const EYE_Y = 0.0;
-const BROW_Y = 0.05;
-const MOUTH_Y = -0.082;
-const EYE_X = 0.052;
+const EYE_Y = -0.004;
+const BROW_Y = 0.054;
+const MOUTH_Y = -0.088;
+const EYE_X = 0.057;
 
 function drawFace(g: CanvasRenderingContext2D, look: Look) {
   const { eyes, brows, mouth, facial } = look.face;
@@ -81,9 +81,15 @@ function drawFace(g: CanvasRenderingContext2D, look: Look) {
     const cx = fx(side * EYE_X);
     const cy = fy(EYE_Y);
     g.beginPath();
-    if (eyes === 'oval') g.ellipse(cx, cy, 4.2, 6.2, 0, 0, Math.PI * 2);
-    else if (eyes === 'dot') g.arc(cx, cy, 3.8, 0, Math.PI * 2);
-    else if (eyes === 'narrow') g.ellipse(cx, cy, 6, 2.6, 0, 0, Math.PI * 2);
+    if (eyes === 'oval') g.ellipse(cx, cy, 4.8, 7, 0, 0, Math.PI * 2);
+    else if (eyes === 'dot') g.arc(cx, cy, 4.4, 0, Math.PI * 2);
+    else if (eyes === 'narrow') g.ellipse(cx, cy, 6.5, 3, 0, 0, Math.PI * 2);
+    else if (eyes === 'focused') {
+      // Flat-topped: a determined, locked-in look.
+      g.ellipse(cx, cy, 5, 6.5, 0, 0, Math.PI);
+      g.lineTo(cx - 5, cy - 1.5);
+      g.lineTo(cx + 5, cy - 1.5);
+    }
     else if (eyes === 'happy') {
       g.lineWidth = 3.4;
       g.arc(cx, cy + 3, 5.5, Math.PI * 1.15, Math.PI * 1.85);
@@ -120,7 +126,7 @@ function drawFace(g: CanvasRenderingContext2D, look: Look) {
   const my = fy(MOUTH_Y);
   g.fillStyle = INK;
   g.strokeStyle = INK;
-  g.lineWidth = 3.2;
+  g.lineWidth = 3.6;
   g.beginPath();
   if (mouth === 'line') {
     g.moveTo(mx - 8, my);
@@ -129,6 +135,14 @@ function drawFace(g: CanvasRenderingContext2D, look: Look) {
   } else if (mouth === 'smile') {
     g.arc(mx, my - 7, 9, Math.PI * 0.22, Math.PI * 0.78);
     g.stroke();
+  } else if (mouth === 'open') {
+    // Open, happy D-shape.
+    g.fillStyle = '#5a1f1f';
+    g.moveTo(mx - 9, my - 3);
+    g.lineTo(mx + 9, my - 3);
+    g.quadraticCurveTo(mx + 8, my + 9, mx, my + 9);
+    g.quadraticCurveTo(mx - 8, my + 9, mx - 9, my - 3);
+    g.fill();
   } else if (mouth === 'grin') {
     g.fillStyle = '#5a1f1f';
     g.moveTo(mx - 10, my - 3);

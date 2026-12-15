@@ -18,7 +18,7 @@ const SLOTS: [number, number, number][] = [
   [0.8, 0, 0.4],
 ];
 
-function Squad({ seed, turned }: { seed: number; turned: boolean }) {
+function Squad({ seed, turn }: { seed: number; turn: number }) {
   const rigs = useMemo(() => {
     const kits = [TEAM_KITS.home, TEAM_KITS.away];
     const looks: Look[] = SLOTS.map((_, i) =>
@@ -29,7 +29,7 @@ function Squad({ seed, turned }: { seed: number; turned: boolean }) {
   useEffect(() => () => rigs.forEach(disposeRig), [rigs]);
   const yaw = useRef(0);
   useFrame(({ clock }, dt) => {
-    yaw.current += ((turned ? Math.PI : 0) - yaw.current) * Math.min(1, dt * 5);
+    yaw.current += (turn * (Math.PI / 2) - yaw.current) * Math.min(1, dt * 5);
     const t = clock.elapsedTime;
     rigs.forEach((r, i) => {
       resetPose(r);
@@ -111,7 +111,7 @@ function Room() {
 
 export function Lineup() {
   const [seed, setSeed] = useState(1);
-  const [turned, setTurned] = useState(false);
+  const [turn, setTurn] = useState(0);
   const [close, setClose] = useState(false);
   return (
     <div className="app">
@@ -121,7 +121,7 @@ export function Lineup() {
           <hemisphereLight args={['#ffffff', '#3d8a3a', 1.4]} />
           <directionalLight position={[3, 6, 5]} intensity={2} />
           <Room />
-          <Squad seed={seed} turned={turned} />
+          <Squad seed={seed} turn={turn} />
           <Cam close={close} />
         </Canvas>
         <div className="lineup-ui">
@@ -131,8 +131,8 @@ export function Lineup() {
             <button className="btn ghost" onClick={() => setClose((c) => !c)}>
               {close ? 'Squad' : 'Close-up'}
             </button>
-            <button className="btn ghost" onClick={() => setTurned((t) => !t)}>
-              {turned ? 'Face front' : 'Turn around'}
+            <button className="btn ghost" onClick={() => setTurn((t) => t + 1)}>
+              Rotate
             </button>
             <button className="btn go" onClick={() => setSeed((s) => s + 1)}>
               Shuffle

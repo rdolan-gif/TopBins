@@ -176,47 +176,77 @@ export function AimPreview() {
 
 const smooth = (x: number) => x * x * (3 - 2 * x);
 
+const L = THREE.MathUtils.lerp;
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+
+/** Set stance before the run-up: weight back, kicking foot behind. Deeper when the meter runs. */
+function poseSet(r: Rig, t: number, crouch: number) {
+  const breathe = Math.sin(t * 2.2) * 0.012;
+  r.hips.position.y = r.hipY + breathe - 0.05 * crouch;
+  r.legL.rotation.x = -0.12 - 0.1 * crouch;
+  r.legR.rotation.x = 0.18 + 0.05 * crouch;
+  r.kneeL.rotation.x = 0.08 + 0.3 * crouch;
+  r.kneeR.rotation.x = 0.25 + 0.3 * crouch;
+  r.hips.rotation.y = -0.12;
+  r.torso.rotation.y = 0.1;
+  r.torso.rotation.x = 0.08 + 0.22 * crouch + breathe;
+  r.head.rotation.x = -0.05 - 0.15 * crouch;
+  r.armL.rotation.set(-0.1, 0, 0.16 + 0.15 * crouch);
+  r.armR.rotation.set(0.1, 0, -0.16 - 0.15 * crouch);
+  r.elbowL.rotation.x = r.elbowR.rotation.x = -0.25 - 0.2 * crouch;
+}
+
+// Wind-up pose at the end of the run-up: plant foot beside the ball, hips open, kicking
+// leg cocked behind, arms out for balance.
+const WIND = { thighL: -0.25, kneeL: 0.45, thighR: 0.85, kneeR: 1.95, hipsY: -0.32, torsoY: 0.2, torsoX: -0.12, torsoZ: -0.15 };
+
 function poseRun(r: Rig, u: number, kickPhase: number) {
   // u: 0..1 through the run-up. kickPhase: 0..1 over the final wind-up.
   const ph = u * Math.PI * 2 * 2.6;
-  const s = Math.sin(ph);
-  const amp = 0.75 * (1 - kickPhase);
-  r.legL.rotation.x = s * amp;
-  r.legR.rotation.x = -s * amp;
-  r.kneeL.rotation.x = Math.max(0, s) * 1.2 * (1 - kickPhase) + 0.1;
-  r.kneeR.rotation.x = Math.max(0, -s) * 1.2 * (1 - kickPhase) + 0.1;
-  r.armL.rotation.x = -s * 0.7 * (1 - kickPhase);
-  r.armR.rotation.x = s * 0.7 * (1 - kickPhase);
-  r.elbowL.rotation.x = -0.9;
-  r.elbowR.rotation.x = -0.9;
-  r.torso.rotation.x = 0.18 * (1 - kickPhase) - 0.12 * kickPhase;
-  r.hips.position.y = r.hipY - 0.04 + Math.abs(Math.cos(ph)) * 0.06;
-  if (kickPhase > 0) {
-    // Plant left, draw the right leg back, arms out for balance.
-    const k = smooth(kickPhase);
-    r.legL.rotation.x = -0.15 * k;
-    r.kneeL.rotation.x = 0.25 * k;
-    r.legR.rotation.x = 1.0 * k;
-    r.kneeR.rotation.x = 1.7 * k;
-    r.armL.rotation.z = 1.1 * k;
-    r.armR.rotation.z = -0.7 * k;
-    r.torso.rotation.z = 0.15 * k;
-  }
+  const k = smooth(kickPhase);
+  const leg = (phase: number) => ({ thigh: Math.sin(phase) * 0.75, knee: 0.15 + 1.3 * Math.max(0, Math.sin(phase - 0.45)) });
+  const l = leg(ph);
+  const rr = leg(ph + Math.PI);
+  r.legL.rotation.x = L(l.thigh, WIND.thighL, k);
+  r.kneeL.rotation.x = L(l.knee, WIND.kneeL, k);
+  r.legR.rotation.x = L(rr.thigh, WIND.thighR, k);
+  r.kneeR.rotation.x = L(rr.knee, WIND.kneeR, k);
+  // Hips and shoulders twist against each other; the head stays steady.
+  r.hips.rotation.y = L(Math.sin(ph) * 0.16, WIND.hipsY, k);
+  r.torso.rotation.y = L(-Math.sin(ph) * 0.22, WIND.torsoY, k);
+  r.torso.rotation.x = L(0.2, WIND.torsoX, k);
+  r.torso.rotation.z = L(0, WIND.torsoZ, k);
+  r.head.rotation.y = L(Math.sin(ph) * 0.08, -0.1, k);
+  r.head.rotation.x = L(-0.12, 0.12, k);
+  // Arms pump with bent elbows, then fling out for balance.
+  r.armL.rotation.set(L(-Math.sin(ph) * 0.65, -0.35, k), 0, L(0.12, 1.25, k));
+  r.armR.rotation.set(L(-Math.sin(ph + Math.PI) * 0.65, 0.5, k), 0, L(-0.12, -0.55, k));
+  r.elbowL.rotation.x = L(-1.25, -0.45, k);
+  r.elbowR.rotation.x = L(-1.25, -0.6, k);
+  r.hips.position.y = r.hipY - L(0.035 - Math.abs(Math.cos(ph)) * 0.055, 0.06, k);
 }
 
 function poseStrike(r: Rig, ft: number) {
-  // Follow-through after contact (ft seconds after the strike).
-  const a = Math.min(1, ft / 0.14);
-  const back = Math.max(0, Math.min(1, (ft - 0.35) / 0.7));
-  r.legL.rotation.x = -0.15;
-  r.kneeL.rotation.x = 0.3;
-  r.legR.rotation.x = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.0, -1.35, smooth(a)), 0, smooth(back));
-  r.kneeR.rotation.x = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.7, 0.15, a), 0.1, back);
-  r.armL.rotation.z = THREE.MathUtils.lerp(1.1, 0.2, back);
-  r.armR.rotation.z = THREE.MathUtils.lerp(-0.9, -0.2, back);
-  r.torso.rotation.x = THREE.MathUtils.lerp(-0.22, 0.05, back);
-  r.torso.rotation.z = THREE.MathUtils.lerp(0.18, 0, back);
-  r.hips.position.y = r.hipY - 0.03 + (1 - back) * 0.05 * a;
+  // ft: seconds after contact. The thigh drives through first, the knee snaps straight a beat later.
+  const a = smooth(clamp01(ft / 0.16));
+  const snap = smooth(clamp01((ft - 0.03) / 0.12));
+  const back = smooth(clamp01((ft - 0.45) / 0.6));
+  r.legR.rotation.x = L(L(WIND.thighR, -1.45, a), 0, back);
+  r.kneeR.rotation.x = L(L(WIND.kneeR, 0.08, snap), 0.08, back);
+  r.legL.rotation.x = L(WIND.thighL, 0, back);
+  r.kneeL.rotation.x = L(L(WIND.kneeL, 0.2, a), 0.06, back);
+  r.hips.rotation.y = L(L(WIND.hipsY, 0.45, a), 0, back);
+  r.torso.rotation.y = L(L(WIND.torsoY, -0.35, a), 0, back);
+  r.torso.rotation.x = L(L(WIND.torsoX, 0.1, a), 0.04, back);
+  r.torso.rotation.z = L(WIND.torsoZ, 0, back);
+  r.head.rotation.x = L(L(0.12, -0.15, a), 0, back); // eyes on the ball, then up to watch it
+  r.armL.rotation.set(L(L(-0.35, -0.8, a), 0, back), 0, L(L(1.25, 0.7, a), 0.12, back));
+  r.armR.rotation.set(L(L(0.5, 0.2, a), 0, back), 0, L(L(-0.55, -0.95, a), -0.12, back));
+  r.elbowL.rotation.x = L(-0.45, -0.25, back);
+  r.elbowR.rotation.x = L(-0.6, -0.25, back);
+  // A little hop off the standing foot as the body follows through.
+  const hop = Math.sin(clamp01((ft - 0.05) / 0.35) * Math.PI) * 0.05;
+  r.hips.position.y = r.hipY - L(0.06, 0, back) + hop * (1 - back);
 }
 
 export function Taker() {
@@ -234,13 +264,7 @@ export function Taker() {
     let pos = start;
     let face = new THREE.Vector3(B.x - start.x, 0, B.z - start.z).normalize();
     if (s.phase === 'aim' || s.phase === 'power') {
-      const breathe = Math.sin(live.clock * 2.2) * 0.012;
-      rig.hips.position.y = rig.hipY + breathe - (s.phase === 'power' ? 0.06 : 0);
-      rig.torso.rotation.x = s.phase === 'power' ? 0.25 : 0.05;
-      rig.armL.rotation.z = 0.12;
-      rig.armR.rotation.z = -0.12;
-      rig.kneeL.rotation.x = rig.kneeR.rotation.x = s.phase === 'power' ? 0.35 : 0.05;
-      rig.legL.rotation.x = rig.legR.rotation.x = s.phase === 'power' ? -0.2 : 0;
+      poseSet(rig, live.clock, s.phase === 'power' ? 1 : 0);
     } else if (s.phase === 'runup') {
       const u = Math.min(1, live.runT / RUNUP);
       const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
