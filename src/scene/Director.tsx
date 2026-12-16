@@ -39,7 +39,8 @@ export function Director() {
     // Open play: the match engine runs until it's your decision (or the move ends).
     const play = live.play;
     if (play && s.phase === 'live') {
-      stepPlay(play, dt);
+      // Bullet Time booster: open play at half speed.
+      stepPlay(play, s.match?.boosters?.includes('bullet') ? dt * 0.5 : dt);
       while (live.playEv < play.events.length) {
         const e = play.events[live.playEv++];
         if (e.text) live.playMsg = { text: e.text, at: live.clock };

@@ -45,6 +45,8 @@ export const live = {
   playMsg: null as { text: string; at: number } | null,
   goalAt: -1, // clock time of the last goal (boards, frame glow, objective panel)
   replayAngle: 0, // which camera the looping replay is on
+  // The Rewind booster: the match as it was at your last decision in open play.
+  rewindSnap: null as { play: import('../sim/play').PlayState; setup: import('../sim/shot').ShotSetup; cast: unknown; passage: unknown } | null,
   // Looking around while you pick your pass: an orbit around the ball (reset each decision) and a zoom
   // (kept for the match; <1 is closer).
   camOrbit: { yaw: 0, tilt: 0 },

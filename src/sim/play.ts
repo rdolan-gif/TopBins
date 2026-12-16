@@ -82,7 +82,7 @@ export interface PlayState {
 export const PITCH = { halfW: 33.5, maxZ: 52 };
 const ATTACK_SPRINT = 6.6;
 const ATTACK_JOG = 3.6;
-const CARRY = 0.75; // seconds of dribbling after a reception before it's your call
+const CARRY = 2.6; // seconds of jogging with it after a reception before it's your call (Mini Soccer Star: ~2.5-3.5 s), so the runs develop
 const CARRY_SPEED = 3.6; // a jog with the ball, so it's easy to read
 const MAX_T = 600; // a safety net only: a move ends on a turnover, the ball going out or a shot
 
@@ -726,4 +726,17 @@ export function shotCone(setup: ShotSetup): [number, number] {
   const a = yawTo(-CONE_X);
   const c = yawTo(CONE_X);
   return [Math.min(a, c), Math.max(a, c)];
+}
+
+/** A copy of the match at a decision, for the Rewind booster (the random stream restarts from the copy). */
+export function snapshotPlay(st: PlayState): PlayState {
+  return {
+    ...st,
+    r: rng(st.seed * 7 + Math.round(st.t * 1000)),
+    players: st.players.map((p) => ({ ...p, skill: p.skill ? { ...p.skill } : undefined })),
+    ball: { p: copy(st.ball.p), v: copy(st.ball.v), w: copy(st.ball.w) },
+    knuckle: st.knuckle ? { ...st.knuckle } : null,
+    ended: null,
+    events: [...st.events],
+  };
 }

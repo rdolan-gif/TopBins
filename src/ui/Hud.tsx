@@ -697,10 +697,17 @@ function Summary() {
   const m = st.match;
   const dogRetry =
     inMatch && m && !m.dogUsed && !goal && phase === 'summary' && !isMove(m.plan.moments[m.idx].start) && !m.plan.moments[m.idx].mate && useCareer.getState().owned.pets.includes('dog');
+  // The Rewind booster: a chance that's just failed can be taken again from the last decision.
+  const rewind = inMatch && m && !goal && phase === 'summary' && !!m.boosters?.includes('rewind') && !m.rewindUsed;
   if (inMatch)
     return (
       <div className="summary">
-        {dogRetry && (
+        {rewind && (
+          <button className="btn alt" onClick={() => useGame.getState().rewind()}>
+            ⏪ Rewind
+          </button>
+        )}
+        {dogRetry && !rewind && (
           <button className="btn alt" onClick={() => useGame.getState().dogRetry()}>
             🐶 Retry
           </button>

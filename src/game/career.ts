@@ -8,6 +8,7 @@ import { Summer, summerWindow } from '../sim/transfers';
 import { buildCard, CareerCard, careerEndingInjury, EndReason, RETIRE_AT, RETIRE_FROM, startFor } from '../sim/legacy';
 import { perksOwned, useLegacy } from './legacy';
 import { itemById, lifestyle, Owned, resale, START_OWNED } from '../sim/shop';
+import { BoosterId, boosterById, STARTER_BOOSTERS } from '../sim/boosters';
 import { overall } from '../sim/player';
 import { generateClub } from '../sim/match';
 import { MatchContribution, matchGrowth, muscleFor, seasonGrowth, START_AGE, START_STATS, Stats } from '../sim/player';
@@ -64,6 +65,7 @@ export interface CareerData {
   peakOvr: number; // best overall you reached
   owned: Owned; // house, car, pets
   trust: number; // 0..100: the manager's faith in you (a new deal needs some)
+  boosters: Record<BoosterId, number>; // match boosters in your bag
   ended?: { reason: EndReason; age: number; card: CareerCard }; // the career's over
   begun?: boolean; // you've picked your pub (a career made only so the app has something to show is not begun)
   tutorial?: boolean; // the next match is your first: the coach talks you through it
@@ -80,6 +82,9 @@ interface Career extends CareerData {
   finishSummer: (choice: Offer | null) => void;
   /** Buy a house, car or pet (a new house or car replaces the old one, sold at half price). */
   buy: (id: string) => boolean;
+  /** Match boosters: buy one, or use up the ones picked for a match (false if you haven't got them). */
+  buyBooster: (id: BoosterId) => boolean;
+  useBoosters: (ids: BoosterId[]) => boolean;
   /** Sell a pet back (half price); houses and cars go when you replace them. */
   sell: (id: string) => void;
   /** The end: retire (or it's forced on you). Banks the legacy and returns the career card. */
@@ -116,6 +121,7 @@ function fresh(pub?: string): CareerData {
     peakOvr: overall(start.stats),
     owned: { ...START_OWNED, pets: [] },
     trust: 60,
+    boosters: { ...STARTER_BOOSTERS },
     season: newSeason(club, PUB_TIER, 0, newSeed(), world),
     log: [],
     history: [],
@@ -151,8 +157,8 @@ function load(): CareerData {
 
 function save(d: CareerData) {
   try {
-    const { v, club, world, contract, age, stats, season, log, history, begun, tutorial, energy, money, fame, morale, week, recentCards, best, summer, peakOvr, ended, owned, trust } = d;
-    localStorage.setItem(KEY, JSON.stringify({ v, club, world, contract, age, stats, season, log, history, begun, tutorial, energy, money, fame, morale, week, recentCards, best, summer, peakOvr, ended, owned, trust }));
+    const { v, club, world, contract, age, stats, season, log, history, begun, tutorial, energy, money, fame, morale, week, recentCards, best, summer, peakOvr, ended, owned, trust, boosters } = d;
+    localStorage.setItem(KEY, JSON.stringify({ v, club, world, contract, age, stats, season, log, history, begun, tutorial, energy, money, fame, morale, week, recentCards, best, summer, peakOvr, ended, owned, trust, boosters }));
   } catch {
     /* private mode: this session only */
   }
@@ -180,7 +186,7 @@ function summarise(s: CareerData): SeasonSummary {
 }
 
 /** Older saves (from before the week existed) start with these. */
-const WEEK_DEFAULTS = { peakOvr: 40, owned: START_OWNED, trust: 60, energy: ENERGY.max, money: 0, fame: 0, morale: 60, week: { sessions: SESSIONS, card: null }, recentCards: [] as string[], best: {} as Record<string, number> };
+const WEEK_DEFAULTS = { peakOvr: 40, owned: START_OWNED, trust: 60, boosters: STARTER_BOOSTERS, energy: ENERGY.max, money: 0, fame: 0, morale: 60, week: { sessions: SESSIONS, card: null }, recentCards: [] as string[], best: {} as Record<string, number> };
 
 /** A birthday's worth of growth (or decline); a tortoise at home softens the decline. */
 function ageStats(s: CareerData): Stats {
@@ -342,6 +348,21 @@ export const useCareer = create<Career>((set, get) => {
       else if (item.kind === 'car') owned.car = id;
       else owned.pets.push(id);
       commit({ owned, money: s.money - cost, morale: clamp(s.morale + 4) });
+      return true;
+    },
+    buyBooster: (id) => {
+      const s = get();
+      const b = boosterById(id);
+      if (!b || b.price > s.money) return false;
+      commit({ money: s.money - b.price, boosters: { ...s.boosters, [id]: (s.boosters[id] ?? 0) + 1 } });
+      return true;
+    },
+    useBoosters: (ids) => {
+      const s = get();
+      if (ids.some((id) => (s.boosters[id] ?? 0) < 1)) return false;
+      const next = { ...s.boosters };
+      for (const id of ids) next[id]--;
+      commit({ boosters: next });
       return true;
     },
     sell: (id) => {

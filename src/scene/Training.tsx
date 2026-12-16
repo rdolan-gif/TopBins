@@ -3,6 +3,12 @@ import * as THREE from 'three';
 import { useGame } from '../game/store';
 import { toon } from './textures';
 import { CONE_X } from '../sim/play';
+import { strikeLaunch } from '../sim/shot';
+import { BallState, stepBall } from '../sim/ball';
+import { copy } from '../sim/math';
+import { DT } from '../sim/constants';
+import { live } from '../game/live';
+import { useFrame } from '@react-three/fiber';
 
 // The training ground for drills: the same pitch, but a chain-link fence instead of stands, trees,
 // a road with a parked car, a bench and some mannequins. Plus the drill props (cones and the
@@ -327,5 +333,50 @@ export function ShotCone() {
     return grp;
   }, [setup]);
   if (!mesh) return null;
+  return <primitive object={mesh} />;
+}
+
+/** The Aiming Line booster: while you pull back, dots trace the whole path of the ball (a clean,
+ * centred strike at that aim and power). */
+export function AimLine() {
+  const on = useGame((s) => s.screen === 'play' && s.phase === 'aim' && s.setup.controls === 'drag' && !!s.match?.boosters?.includes('aimline'));
+  const N = 48;
+  const mesh = useMemo(() => {
+    const m = new THREE.InstancedMesh(new THREE.SphereGeometry(0.09, 6, 4), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85 }), N);
+    m.frustumCulled = false;
+    m.count = 0;
+    return m;
+  }, []);
+  const last = useMemo(() => ({ key: '' }), []);
+  useFrame(() => {
+    if (!on || !live.pulling) {
+      mesh.count = 0;
+      last.key = '';
+      return;
+    }
+    const key = `${live.pullYaw.toFixed(3)}:${live.pullPower.toFixed(3)}`;
+    if (key === last.key) return;
+    last.key = key;
+    const s = useGame.getState();
+    const c = { x: 0, y: 0.05 };
+    const L = strikeLaunch(s.setup, { yaw: live.pullYaw, elev: 0, contact: c, power: live.pullPower, sweet: c, sweetR: 1 });
+    const b: BallState = { p: copy(L.ball.p), v: copy(L.ball.v), w: copy(L.ball.w) };
+    const m = new THREE.Matrix4();
+    let t = 0;
+    let n = 0;
+    let next = 0.08;
+    while (t < 2.4 && n < N) {
+      stepBall(b, t, L.knuckle);
+      t += DT;
+      if (t >= next) {
+        next += 0.07;
+        m.makeTranslation(b.p.x, Math.max(0.05, b.p.y), b.p.z);
+        mesh.setMatrixAt(n++, m);
+      }
+      if (b.p.z < -0.5) break;
+    }
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
+  });
   return <primitive object={mesh} />;
 }

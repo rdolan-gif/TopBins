@@ -8,7 +8,8 @@ import { useCareer } from './career';
 import { useLegacy } from './legacy';
 import type { EndReason } from '../sim/legacy';
 import type { Offer } from '../sim/contracts';
-import { carrier, inShootingPosition, kickPlay, newPlay, passSetup, PlayState, shotCone, shotSetup } from '../sim/play';
+import { carrier, inShootingPosition, kickPlay, newPlay, passSetup, PlayState, shotCone, shotSetup, snapshotPlay } from '../sim/play';
+import type { BoosterId } from '../sim/boosters';
 import { audio } from './audio';
 import { carrierOf, firstStep, isMove, makeSquad, moveCarrier, moveTitle, passesFor, PassageWorld, Player, updateWorld, worldShot, worldStep } from '../sim/passage';
 import { useProfile } from './profile';
@@ -37,6 +38,8 @@ export interface MatchState {
   shownMinute: number; // how far the ticker has run
   gains: Partial<Stats> | null; // stat gains from this match, once it's recorded
   dogUsed?: boolean; // the dog's retry, once a match
+  boosters?: BoosterId[]; // used up at kick-off for this match
+  rewindUsed?: boolean;
 }
 export type Mode = MomentType | 'mixed';
 
@@ -152,6 +155,11 @@ interface GameState {
   openHall: () => void;
   sign: (offer: Offer) => void;
   kickOff: () => void;
+  /** Boosters ticked on the pre-match screen (used up at kick-off). */
+  picked: BoosterId[];
+  togglePick: (id: BoosterId) => void;
+  /** The Rewind booster: back to your last decision in a chance that's just failed. */
+  rewind: () => void;
   playMoment: () => void;
   nextStep: () => void;
   continueMatch: () => void;
@@ -263,6 +271,7 @@ export const useGame = create<GameState>((set, get) => {
   return {
     ...freshKick(firstSeed, 0, loadMode(), Math.min(MAX_TIER, loadNum('topbins.league', 1))),
     screen: 'title',
+    picked: [],
     drill: null,
     drillResult: null,
     hubTab: 'home',
@@ -356,6 +365,7 @@ export const useGame = create<GameState>((set, get) => {
       if (!c) return;
       const hero = s.passage.squad[c.squad];
       const setup = playSetup(play, hero.you, play.passes ? 'PASS' : s.setup.title);
+      live.rewindSnap = { play: snapshotPlay(play), setup, cast: { hero, mates: [] }, passage: s.passage };
       set({
         cast: { hero, mates: [] },
         passage: setup.cone ? { ...s.passage, yours: play.yours, lastPasser: play.lastPasser < 0 ? null : play.lastPasser } : s.passage,
@@ -652,7 +662,57 @@ export const useGame = create<GameState>((set, get) => {
       const club = careerClub();
       set({ club, league: club.tier, screen: 'home', hubTab: 'home', match: null });
     },
-    kickOff: () => set({ screen: 'interlude' }),
+    togglePick: (id) => {
+      const p = get().picked;
+      set({ picked: p.includes(id) ? p.filter((x) => x !== id) : [...p, id] });
+    },
+    kickOff: () => {
+      const s = get();
+      if (!s.match) return;
+      let match = s.match;
+      const picks = s.picked.filter((id) => (useCareer.getState().boosters[id] ?? 0) > 0);
+      if (picks.length && useCareer.getState().useBoosters(picks)) {
+        let plan = match.plan;
+        if (picks.includes('extra')) {
+          // One more chance near the end, a fresh attack.
+          const last = plan.moments[plan.moments.length - 1];
+          plan = { ...plan, moments: [...plan.moments, { minute: Math.min(89, last.minute + 3), start: 'counter', seed: last.seed * 31 + 7, mate: null }] };
+        }
+        match = { ...match, plan, boosters: picks };
+      }
+      set({ match, picked: [], screen: 'interlude' });
+    },
+    rewind: () => {
+      const s = get();
+      const m = s.match;
+      if (!m || !m.boosters?.includes('rewind') || m.rewindUsed) return;
+      const snap = live.rewindSnap;
+      const mom = m.plan.moments[m.idx];
+      set({ match: { ...m, outcomes: m.outcomes.slice(0, m.idx), rewindUsed: true } });
+      if (!snap || !isMove(mom.start)) {
+        // A set piece: take it again.
+        get().playMoment();
+        return;
+      }
+      // Open play: back to the decision, everyone where they were.
+      resetLive();
+      live.netHits.length = 0;
+      live.play = snapshotPlay(snap.play);
+      live.playEv = live.play.events.length;
+      live.rewindSnap = { ...snap, play: snapshotPlay(snap.play) };
+      set({
+        screen: 'play',
+        setup: snap.setup,
+        cast: snap.cast as GameState['cast'],
+        passage: snap.passage as GameState['passage'],
+        phase: 'aim',
+        yaw: 0,
+        record: null,
+        banner: null,
+        perfect: null,
+        kickNo: get().kickNo + 1,
+      });
+    },
     playMoment: () => {
       const s = get();
       if (!s.match) return;
@@ -678,6 +738,8 @@ export const useGame = create<GameState>((set, get) => {
         live.play = null;
       }
       const setup = live.play ? playSetup(live.play, cast.hero.you, moveTitle(m.start)) : withStats(firstStep(m.start, m.seed, L, passes), cast.hero.you);
+      // The Rewind booster's way back: the start of the move (later, each decision).
+      live.rewindSnap = live.play ? { play: snapshotPlay(live.play), setup, cast, passage } : null;
       live.netHits.length = 0;
       set({
         screen: 'play',

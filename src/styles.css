@@ -3069,3 +3069,53 @@ table.league tr.opp {
   opacity: 0.75;
   margin: 4px 0 8px;
 }
+
+/* Pre-match boosters */
+.obj-big small {
+  font-size: 0.55em;
+  display: block;
+  line-height: 1;
+}
+.boosters h3 {
+  margin: 10px 0 6px;
+}
+.bst-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.bst {
+  font: inherit;
+  color: var(--navy);
+  background: #fff;
+  border: 3px solid var(--navy);
+  border-radius: 12px;
+  box-shadow: 0 3px 0 var(--navy);
+  padding: 5px 2px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+.bst.on {
+  background: var(--yellow);
+}
+.bst.none {
+  opacity: 0.75;
+  border-style: dashed;
+}
+.bst-icon {
+  font-size: 20px;
+  line-height: 1.1;
+}
+.bst-name {
+  font-weight: 900;
+  font-size: 10px;
+  line-height: 1.1;
+  text-align: center;
+}
+.bst-n {
+  font-weight: 900;
+  font-size: 11px;
+  color: #1b6ad1;
+}

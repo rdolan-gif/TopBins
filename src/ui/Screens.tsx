@@ -5,6 +5,7 @@ import { pubTown } from '../sim/places';
 import { PubPicker, Title } from './Title';
 import { DrillEnd, energyTone } from './Week';
 import { TransferWindow } from './Transfers';
+import { BOOSTERS } from '../sim/boosters';
 import { CareerEnd, HallOfFame, LegacyScreen } from './Legacy';
 import { energyWord } from '../sim/week';
 import { useCareer } from '../game/career';
@@ -237,6 +238,44 @@ function EnergyLine() {
   );
 }
 
+/** Boosters for this match: tick the ones you've got, or buy one. Used up at kick-off. */
+function BoosterPicker() {
+  const bag = useCareer((s) => s.boosters);
+  const money = useCareer((s) => s.money);
+  const picked = useGame((s) => s.picked);
+  const st = useGame.getState();
+  return (
+    <div className="boosters">
+      <h3>Boosters</h3>
+      <div className="bst-row">
+        {BOOSTERS.map((b) => {
+          const have = bag[b.id] ?? 0;
+          const on = picked.includes(b.id);
+          return (
+            <button
+              key={b.id}
+              className={`bst ${on ? 'on' : ''} ${have ? '' : 'none'}`}
+              aria-pressed={on}
+              title={b.blurb}
+              onClick={() => {
+                audio.unlock();
+                audio.tick();
+                if (have) st.togglePick(b.id);
+                else if (b.price <= money) useCareer.getState().buyBooster(b.id);
+              }}
+            >
+              <span className="bst-icon">{b.icon}</span>
+              <span className="bst-name">{b.name}</span>
+              <span className="bst-n">{have ? (on ? 'Using' : `×${have}`) : `£${b.price}`}</span>
+            </button>
+          );
+        })}
+      </div>
+      {picked.length > 0 && <p className="note">{picked.map((id) => BOOSTERS.find((b) => b.id === id)!.blurb).join(' ')}</p>}
+    </div>
+  );
+}
+
 function Prematch() {
   const league = useCareer((s) => s.season.tier);
   const match = useGame((s) => s.match)!;
@@ -250,14 +289,14 @@ function Prematch() {
         <Fixture />
         <div className="objective">
           <div className="obj-big">
-            {match.plan.moments.length} attacks
+            {match.plan.moments.length} <small>shooting chances</small>
           </div>
           <div className="obj-rows">
             <span className="win">
-              Score <b>{match.plan.toWin}</b> to win
+              Win <b>{match.plan.toWin}</b>
             </span>
             <span className="draw">
-              <b>{match.plan.toDraw}</b> to draw
+              Draw <b>{match.plan.toDraw}</b>
             </span>
           </div>
         </div>
@@ -267,6 +306,7 @@ function Prematch() {
         </p>
         <FixtureContext opp={match.plan.opp.name} />
         <EnergyLine />
+        <BoosterPicker />
         <div className="row-actions">
           <button className="btn ghost" onClick={() => st.goHome()}>
             Back
