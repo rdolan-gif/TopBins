@@ -122,6 +122,19 @@ export function EventCardView() {
   );
 }
 
+/** A drill's star rating: one per successful attempt. */
+export function Stars({ n, of, big = false }: { n: number; of: number; big?: boolean }) {
+  return (
+    <span className={`stars ${big ? 'big' : ''}`} aria-label={`${n} of ${of} stars`}>
+      {Array.from({ length: of }, (_, i) => (
+        <span key={i} className={i < n ? 'on' : ''}>
+          ★
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** Train tab: the drills that raise your stats. */
 export function DrillList() {
   const c = useCareer();
@@ -143,7 +156,9 @@ export function DrillList() {
               {d.name} <span className="dl-stat">+{STAT_NAMES[d.stat]}</span>
             </div>
             <div className="dl-blurb">{d.blurb}</div>
-            <div className="dl-best">Best {c.best[d.id] ?? 0}/{d.kicks}</div>
+            <div className="dl-best">
+              Best <Stars n={Math.min(d.kicks, c.best[d.id] ?? 0)} of={d.kicks} />
+            </div>
           </div>
           <button className="btn go small" disabled={left <= 0 || tooTired} onClick={() => (audio.unlock(), st.startDrill(d.id))}>
             Go
@@ -164,23 +179,14 @@ export function DrillEnd() {
   const st = useGame.getState();
   if (!r) return null;
   const d = drillById(r.id);
-  const grade = r.hits === d.kicks ? 'PERFECT SESSION!' : r.hits >= d.kicks * 0.6 ? 'GOOD SESSION' : r.hits > 0 ? 'KEEP WORKING' : 'ONE TO FORGET';
+  const grade = r.hits === d.kicks ? 'PERFECT SESSION!' : r.hits === 2 ? 'GOOD SESSION' : r.hits === 1 ? 'KEEP WORKING' : 'ONE TO FORGET';
   const gains = Object.entries(r.gains) as [keyof Stats, number][];
   return (
     <div className="screen panel-screen">
       <div className="panel">
         <div className="eyebrow">{d.name} drill</div>
         <div className="fate">{grade}</div>
-        <div className="de-marks">
-          {r.marks.map((m, i) => (
-            <span key={i} className={m ? 'hit' : 'miss'}>
-              {m ? '✓' : '✗'}
-            </span>
-          ))}
-        </div>
-        <div className="de-score">
-          {r.hits}/{d.kicks}
-        </div>
+        <Stars n={r.hits} of={d.kicks} big />
         <div className="gains">
           {gains.length ? (
             gains.map(([k, v]) => (

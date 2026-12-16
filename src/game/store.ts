@@ -13,7 +13,7 @@ import { useProfile } from './profile';
 import { generateMoment, randomMomentType } from '../sim/moments';
 import { MomentType, ShotInput, ShotRecord, ShotSetup, simulateShot, solveAim, strikeLaunch, sweetSpot, Tier, yawDir } from '../sim/shot';
 import { live } from './live';
-import { drillById, fatigue, isHit, moraleFactor } from '../sim/week';
+import { drillById, drillSetup, fatigue, isHit, moraleFactor } from '../sim/week';
 import { TEAM_KITS, TeamKit } from './look';
 
 /** 'contact': drag controls, after you pull back: the close-up of the ball, waiting for your tap.
@@ -176,9 +176,9 @@ function streakMult(streak: number) {
   return 1 + Math.min(streak, 10) * 0.25;
 }
 
-function freshKick(seed: number, streak: number, mode: Mode, league: number) {
-  const type = mode === 'mixed' ? randomMomentType(seed) : mode;
-  const setup = generateMoment(type, seed, difficultyFor(league, streak));
+function freshKick(seed: number, streak: number, mode: Mode, league: number, given?: ShotSetup) {
+  const type = given ? given.type : mode === 'mixed' ? randomMomentType(seed) : mode;
+  const setup = given ?? generateMoment(type, seed, difficultyFor(league, streak));
   const contact = type === 'corner' ? { x: 0.5, y: -0.1 } : type === 'header' || type === 'pass' ? { x: 0, y: 0 } : { x: 0.45, y: 0 };
   return {
     seed,
@@ -538,7 +538,10 @@ export const useGame = create<GameState>((set, get) => {
         league,
         drill: { id, kick: 0, hits: 0, perfects: 0, marks: [] },
         drillResult: null,
-        ...freshKick(newSeed(), 0, drill.types[0], league),
+        ...(() => {
+          const seed = newSeed();
+          return freshKick(seed, 0, drill.types[0], league, drillSetup(drill.id, 0, seed));
+        })(),
         kickNo: get().kickNo + 1,
       });
     },
@@ -557,7 +560,8 @@ export const useGame = create<GameState>((set, get) => {
         set({ screen: 'drillEnd', drill: null, drillResult: { id: d.id, hits: next.hits, marks: next.marks, gains } });
         return;
       }
-      set({ drill: next, ...freshKick(newSeed(), 0, def.types[next.kick % def.types.length], s.league), kickNo: s.kickNo + 1 });
+      const seed = newSeed();
+      set({ drill: next, ...freshKick(seed, 0, def.types[0], s.league, drillSetup(def.id, next.kick, seed)), kickNo: s.kickNo + 1 });
     },
     startPractice: () => {
       const s = get();

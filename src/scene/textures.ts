@@ -89,28 +89,57 @@ export function netTexture() {
   return t;
 }
 
+/**
+ * The match ball, styled after the Mitre Ultimax look (no maker's marks): a white ball with three
+ * bold swept fins in navy, each with a yellow and a red accent stripe, over faint panel seams.
+ * Equirectangular, high enough resolution for the close-up when you strike it.
+ */
 export function ballTexture() {
-  const [c, g] = canvas(256, 128);
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, 256, 128);
-  // Bold panels so spin reads at a glance.
-  const col = ['#ff3d6e', '#1d1d3a', '#ffcc00'];
-  for (let i = 0; i < 8; i++) {
-    const x = (i / 8) * 256 + 16;
-    const y = i % 2 ? 40 : 88;
-    g.fillStyle = col[i % 3];
+  const W = 1024;
+  const H = 512;
+  const [c, g] = canvas(W, H);
+  g.fillStyle = '#fbfbf6';
+  g.fillRect(0, 0, W, H);
+  // Panel seams: gently curved meridians and a wavy equator.
+  g.strokeStyle = '#d4d7de';
+  g.lineWidth = 3;
+  for (let i = 0; i < 6; i++) {
+    const x0 = (i / 6) * W;
     g.beginPath();
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * Math.PI * 2 - Math.PI / 2;
-      g.lineTo(x + Math.cos(a) * 15, y + Math.sin(a) * 15 * 0.9);
-    }
-    g.fill();
+    for (let y = 0; y <= H; y += 8) g.lineTo(x0 + Math.sin((y / H) * Math.PI * 2 + i) * 22, y);
+    g.stroke();
   }
-  g.fillStyle = '#1d1d3a';
-  g.fillRect(0, 0, 256, 8);
-  g.fillRect(0, 120, 256, 8);
+  g.beginPath();
+  for (let x = 0; x <= W; x += 8) g.lineTo(x, H / 2 + Math.sin((x / W) * Math.PI * 6) * 26);
+  g.stroke();
+  // A fin: a swept crescent, mirrored on alternate sides of the ball so it wraps all the way round.
+  const fin = (cx: number, cy: number, flip: number, scale: number, color: string) => {
+    const f = (dx: number, dy: number): [number, number] => [cx + dx * scale, cy + dy * flip * scale];
+    g.fillStyle = color;
+    g.beginPath();
+    g.moveTo(...f(-150, 70));
+    g.bezierCurveTo(...f(-120, -60), ...f(40, -120), ...f(170, -95));
+    g.bezierCurveTo(...f(70, -30), ...f(-30, 40), ...f(-150, 70));
+    g.closePath();
+    g.fill();
+  };
+  for (let k = 0; k < 3; k++) {
+    const cx = (k / 3) * W + W / 6;
+    const flip = k % 2 ? -1 : 1;
+    const cy = H / 2 + flip * 40;
+    for (const dx of [-W, 0, W]) {
+      fin(cx + dx, cy, flip, 1.0, '#14213d');
+      fin(cx + dx + 22, cy + flip * 26, flip, 0.72, '#ffc21a');
+      fin(cx + dx + 40, cy + flip * 44, flip, 0.46, '#e0201b');
+    }
+  }
+  // Keep the poles clean (they pinch on a sphere).
+  g.fillStyle = '#fbfbf6';
+  g.fillRect(0, 0, W, 18);
+  g.fillRect(0, H - 18, W, 18);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
   return t;
 }
 

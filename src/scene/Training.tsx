@@ -1,0 +1,261 @@
+import { useMemo } from 'react';
+import * as THREE from 'three';
+import { useGame } from '../game/store';
+import { toon } from './textures';
+
+// The training ground for drills: the same pitch, but a chain-link fence instead of stands, trees,
+// a road with a parked car, a bench and some mannequins. Plus the drill props (cones and the
+// rebounder board) wherever a drill has a target. A few dozen cheap meshes, only while training.
+
+function chainLink() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  g.strokeStyle = '#f4f6f8';
+  g.lineWidth = 3;
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.lineTo(64, 64);
+  g.moveTo(64, 0);
+  g.lineTo(0, 64);
+  g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function Fence({ from, to, h = 4 }: { from: [number, number]; to: [number, number]; h?: number }) {
+  const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  const ang = Math.atan2(to[1] - from[1], to[0] - from[0]);
+  const mat = useMemo(() => {
+    const t = chainLink();
+    t.repeat.set(len / 0.9, h / 0.9);
+    return new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, depthWrite: false });
+  }, [len, h]);
+  const posts = Math.max(2, Math.round(len / 6) + 1);
+  const mid: [number, number] = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+  return (
+    <group>
+      <mesh position={[mid[0], h / 2, mid[1]]} rotation={[0, -ang, 0]} material={mat}>
+        <planeGeometry args={[len, h]} />
+      </mesh>
+      {Array.from({ length: posts }, (_, i) => {
+        const k = i / (posts - 1);
+        return (
+          <mesh key={i} position={[from[0] + (to[0] - from[0]) * k, h / 2, from[1] + (to[1] - from[1]) * k]} material={toon('#eef1f4')}>
+            <cylinderGeometry args={[0.06, 0.06, h, 6]} />
+          </mesh>
+        );
+      })}
+      <mesh position={[mid[0], h, mid[1]]} rotation={[0, -ang, Math.PI / 2]} material={toon('#eef1f4')}>
+        <cylinderGeometry args={[0.05, 0.05, len, 6]} />
+      </mesh>
+    </group>
+  );
+}
+
+function Tree({ x, z, s = 1 }: { x: number; z: number; s?: number }) {
+  return (
+    <group position={[x, 0, z]} scale={s}>
+      <mesh position={[0, 1.6, 0]} material={toon('#7a2a22')}>
+        <cylinderGeometry args={[0.18, 0.26, 3.2, 5]} />
+      </mesh>
+      <mesh position={[-0.6, 4.4, 0]} material={toon('#21a336')}>
+        <icosahedronGeometry args={[2.3, 0]} />
+      </mesh>
+      <mesh position={[1.2, 4.9, 0.4]} material={toon('#1c9230')}>
+        <icosahedronGeometry args={[2.0, 0]} />
+      </mesh>
+    </group>
+  );
+}
+
+function Car({ x, z, color }: { x: number; z: number; color: string }) {
+  return (
+    <group position={[x, 0, z]}>
+      <mesh position={[0, 0.65, 0]} material={toon(color)}>
+        <boxGeometry args={[4.2, 0.7, 1.8]} />
+      </mesh>
+      <mesh position={[-0.2, 1.25, 0]} material={toon(color)}>
+        <boxGeometry args={[2.2, 0.6, 1.6]} />
+      </mesh>
+      <mesh position={[-0.2, 1.25, 0]} material={toon('#9fd3ff')}>
+        <boxGeometry args={[2.25, 0.45, 1.62]} />
+      </mesh>
+      {[
+        [-1.35, 0.85],
+        [1.35, 0.85],
+        [-1.35, -0.85],
+        [1.35, -0.85],
+      ].map(([wx, wz], i) => (
+        <mesh key={i} position={[wx, 0.36, wz]} rotation={[Math.PI / 2, 0, 0]} material={toon('#222428')}>
+          <cylinderGeometry args={[0.36, 0.36, 0.25, 10]} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+function Bench({ x, z }: { x: number; z: number }) {
+  return (
+    <group position={[x, 0, z]}>
+      <mesh position={[0, 0.45, 0]} material={toon('#a02c2c')}>
+        <boxGeometry args={[2.6, 0.08, 0.5]} />
+      </mesh>
+      <mesh position={[0, 0.8, -0.22]} material={toon('#a02c2c')}>
+        <boxGeometry args={[2.6, 0.5, 0.06]} />
+      </mesh>
+      {[-1.1, 1.1].map((lx) => (
+        <mesh key={lx} position={[lx, 0.22, 0]} material={toon('#333')}>
+          <boxGeometry args={[0.08, 0.44, 0.45]} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/** A red training mannequin (a flat cut-out figure on a spike). */
+function Mannequin({ x, z, rot = 0, down = false }: { x: number; z: number; rot?: number; down?: boolean }) {
+  const red = toon('#e8312a');
+  return (
+    <group position={[x, 0, z]} rotation={down ? [-Math.PI / 2, 0, rot] : [0, rot, 0]}>
+      <group position={down ? [0, 0, 0.12] : [0, 0, 0]}>
+        <mesh position={[0, 0.75, 0]} material={red}>
+          <boxGeometry args={[0.5, 1.1, 0.08]} />
+        </mesh>
+        <mesh position={[0, 1.5, 0]} material={red}>
+          <sphereGeometry args={[0.18, 8, 6]} />
+        </mesh>
+        <mesh position={[0, 0.1, 0]} material={red}>
+          <boxGeometry args={[0.16, 0.3, 0.08]} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+export function TrainingGround() {
+  const road = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 32;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#8d9096';
+    g.fillRect(0, 0, 256, 32);
+    g.fillStyle = '#f2f2f2';
+    for (let x = 4; x < 256; x += 32) g.fillRect(x, 14, 18, 4);
+    g.fillRect(0, 0, 256, 2);
+    g.fillRect(0, 30, 256, 2);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = THREE.RepeatWrapping;
+    t.repeat.set(5, 1);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }, []);
+  return (
+    <group>
+      <Fence from={[-38, -6]} to={[38, -6]} />
+      <Fence from={[-38, -6]} to={[-38, 64]} />
+      <Fence from={[38, -6]} to={[38, 64]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, -19]}>
+        <planeGeometry args={[200, 9]} />
+        <meshLambertMaterial map={road} />
+      </mesh>
+      <Car x={9} z={-17.5} color="#2f5fd0" />
+      <Car x={-26} z={-20.5} color="#e8e8e8" />
+      <Bench x={-7} z={-9} />
+      {[-24, -12, 14, 27].map((x, i) => (
+        <Tree key={x} x={x} z={-11 - (i % 2) * 2} s={0.9 + (i % 3) * 0.15} />
+      ))}
+      {[4, 22, 40].map((z, i) => (
+        <group key={z}>
+          <Tree x={-44} z={z} s={1 + (i % 2) * 0.2} />
+          <Tree x={45} z={z + 6} s={1.1 - (i % 2) * 0.15} />
+        </group>
+      ))}
+      <Mannequin x={-14} z={3} rot={0.4} />
+      <Mannequin x={-16.5} z={4} down rot={0.2} />
+      <Mannequin x={16} z={36} rot={-0.3} />
+    </group>
+  );
+}
+
+/** Drill props: the gate of cones and the rebounder board. */
+export function DrillProps() {
+  const target = useGame((s) => (s.screen === 'play' ? s.setup.target : undefined));
+  const slats = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const g = c.getContext('2d')!;
+    for (let i = 0; i < 8; i++) {
+      g.fillStyle = i % 2 ? '#4ee04a' : '#9bf56a';
+      g.fillRect(0, i * 8, 64, 8);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }, []);
+  const ball = useGame((s) => s.setup.ball);
+  // Dotted guide lines from the ball out through each cone (one instanced draw call).
+  const dots = useMemo(() => {
+    if (!target?.gate) return null;
+    const g = target.gate;
+    const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.22, 0.22).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#d9f55a', transparent: true, opacity: 0.85 }), 60);
+    const m = new THREE.Matrix4();
+    let n = 0;
+    for (const sx of [-1, 1]) {
+      const cx = g.x + sx * g.halfW;
+      const dx = cx - ball.x;
+      const dz = g.z - ball.z;
+      const L = Math.hypot(dx, dz);
+      const ang = Math.atan2(dx, dz);
+      for (let d = 1.2; d < L * 1.45 && n < 60; d += 0.6) {
+        m.makeRotationY(ang).setPosition(ball.x + (dx / L) * d, 0.015, ball.z + (dz / L) * d);
+        mesh.setMatrixAt(n++, m);
+      }
+    }
+    mesh.count = n;
+    return mesh;
+  }, [target, ball]);
+  if (!target) return null;
+  const { gate } = target;
+  const wood = toon('#d9c08a');
+  return (
+    <group>
+      {dots && <primitive object={dots} />}
+      <group position={[target.x, 0, target.z]}>
+        <mesh position={[0, target.h / 2 + 0.05, 0.03]}>
+          <planeGeometry args={[target.halfW * 2, target.h]} />
+          <meshLambertMaterial map={slats} side={THREE.DoubleSide} />
+        </mesh>
+        {[-1, 1].map((sx) => (
+          <mesh key={sx} position={[sx * target.halfW, target.h / 2 + 0.05, 0]} material={wood}>
+            <boxGeometry args={[0.08, target.h + 0.12, 0.08]} />
+          </mesh>
+        ))}
+        <mesh position={[0, target.h + 0.1, 0]} material={wood}>
+          <boxGeometry args={[target.halfW * 2 + 0.08, 0.08, 0.08]} />
+        </mesh>
+        <mesh position={[0, 0.3, -0.35]} rotation={[0.75, 0, 0]} material={wood}>
+          <boxGeometry args={[target.halfW * 1.6, 0.06, 0.9]} />
+        </mesh>
+      </group>
+      {gate &&
+        [-1, 1].map((sx) => (
+          <group key={sx} position={[gate.x + sx * gate.halfW, 0, gate.z]}>
+            <mesh position={[0, 0.4, 0]} material={toon('#ff7a1a')}>
+              <coneGeometry args={[0.22, 0.8, 12]} />
+            </mesh>
+            <mesh position={[0, 0.38, 0]} material={toon('#ffffff')}>
+              <cylinderGeometry args={[0.125, 0.15, 0.14, 12]} />
+            </mesh>
+            <mesh position={[0, 0.025, 0]} material={toon('#ff7a1a')}>
+              <boxGeometry args={[0.5, 0.05, 0.5]} />
+            </mesh>
+          </group>
+        ))}
+    </group>
+  );
+}

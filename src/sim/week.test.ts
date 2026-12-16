@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CARDS, drawCard, effectTags, resolve } from './events';
 import { START_STATS } from './player';
-import { DRILLS, drillGrowth, fatigue, isHit, moraleFactor } from './week';
+import { DRILLS, drillGrowth, drillSetup, fatigue, isHit, moraleFactor } from './week';
+import { simulateShot, sweetSpot } from './shot';
 
 describe('the week', () => {
   it('a good drill grows its stat more than a bad one, and young players learn faster', () => {
@@ -56,5 +57,37 @@ describe('event cards', () => {
     const outcomes = new Set(Array.from({ length: 60 }, (_, i) => resolve(viral, i).text));
     expect(outcomes.size).toBe(2);
     expect(effectTags({ money: 50, energy: -10, stats: { shooting: 1 } })).toEqual(['+£50', '−10 energy', '+1 shooting']);
+  });
+});
+
+describe('drill attempts', () => {
+  const aim = (s: ReturnType<typeof drillSetup>, x: number, z: number) => {
+    const d = { x: x - s.ball.x, z: z - s.ball.z };
+    return Math.atan2(s.toGoal.x * d.z - s.toGoal.z * d.x, s.toGoal.x * d.x + s.toGoal.z * d.z);
+  };
+  it('passing: a clean, firm pass at the board goes through the cones and hits it; a scooped one goes over', () => {
+    let hits = 0;
+    let over = 0;
+    for (let seed = 1; seed <= 12; seed++)
+      for (let a = 0; a < 3; a++) {
+        const s = drillSetup('passing', a, seed);
+        const yaw = aim(s, s.target!.x, s.target!.z);
+        const sw = sweetSpot(s, yaw, 0.45);
+        const good = simulateShot(s, { yaw, elev: 0, contact: sw, power: 0.45, sweet: sw, sweetR: 0.16 });
+        if (good.result.tier === 'pass') hits++;
+        const scoop = simulateShot(s, { yaw, elev: 0, contact: { x: 0, y: -0.8 }, power: 0.95, sweet: sw, sweetR: 0.16 });
+        if (scoop.result.label === 'OVER THE TOP') over++;
+      }
+    expect(hits).toBeGreaterThanOrEqual(30);
+    expect(over).toBeGreaterThanOrEqual(30);
+  });
+  it('every drill has three attempts that differ', () => {
+    for (const d of DRILLS) {
+      const spots = new Set([0, 1, 2].map((a) => drillSetup(d.id, a, 5)).map((s) => `${s.ball.x.toFixed(1)},${s.ball.z.toFixed(1)}`));
+      // Penalties are always from the spot: the keeper gets sharper instead.
+      if (d.id === 'penalties') expect(new Set([0, 1, 2].map((a) => drillSetup(d.id, a, 5).difficulty)).size).toBe(3);
+      else expect(spots.size).toBe(3);
+      expect(d.kicks).toBe(3);
+    }
   });
 });

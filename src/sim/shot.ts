@@ -116,6 +116,16 @@ export interface ShotSetup {
   view: { from: V3; dir: V3; height?: number; back?: number }; // camera anchor
   cross?: CrossSetup;
   receive?: 'header' | 'feet' | 'control'; // teammates finish (corner / through ball) or control it (passage pass)
+  target?: DrillTarget; // training: a rebounder board to hit (through a gate of cones)
+}
+
+/** Training: a rebounder board facing the passer (+z side), and maybe a gate of cones to pass through first. */
+export interface DrillTarget {
+  x: number;
+  z: number;
+  halfW: number;
+  h: number;
+  gate?: { x: number; z: number; halfW: number };
 }
 
 export function generateSetup(seed: number, difficulty = 0): ShotSetup {
@@ -278,6 +288,8 @@ export function strikeLaunch(setup: ShotSetup, input: ShotInput): Launch {
 function strikeTarget(setup: ShotSetup, yaw: number): { kind: 'goal' | 'feet' | 'head' | 'space'; p: V3 } {
   const dir = yawDir(setup.toGoal, yaw);
   const B = setup.ball;
+  // Training: a firm pass along the ground into the board.
+  if (setup.target) return { kind: 'feet', p: v3(setup.target.x, 0, setup.target.z) };
   const passing = !!setup.receive || setup.type === 'pass' || setup.type === 'corner';
   if (!passing) {
     // Where the aim line meets the goal line, kept inside the posts.
@@ -758,6 +770,8 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
   let quality = timingMode ? 0 : L.perfect ? 1 : 1 - L.spray;
   let cleared = false;
   let clearT = -1;
+  let boardT = -1; // training: when it hit the board
+  let gateOk: boolean | null = null; // ...and whether it went through the cones
   let tackled = false;
   let beat: string | null = null; // a skill move to beat the challenge on the kick
   let beatBy = -1;
@@ -968,6 +982,21 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
         wh = Math.max(wh, collideCapsule(b, v3(p.x, 0.1, p.z), v3(p.x, 1.75, p.z), 0.27, 0.35, 0.7));
       }
     }
+    // Training: through the cones and into the rebounder board.
+    const T = setup.target;
+    if (T) {
+      if (T.gate && gateOk === null && prev.z >= T.gate.z && b.p.z < T.gate.z) gateOk = Math.abs(b.p.x - T.gate.x) < T.gate.halfW - BALL_R && b.p.y < 1.4;
+      const face = T.z + 0.06 + BALL_R;
+      if (boardT < 0 && prev.z >= face && b.p.z < face && Math.abs(b.p.x - T.x) < T.halfW + BALL_R * 0.5 && b.p.y - BALL_R < T.h) {
+        b.p.z = face;
+        b.v = v3(b.v.x * 0.7, b.v.y * 0.5, -b.v.z * 0.5);
+        b.w = scale(b.w, 0.3);
+        knuckle = null;
+        boardT = t;
+        ev(t, 'wall', b.p, Math.min(12, len(b.v) * 1.5));
+        endT = Math.min(endT, t + 1.1);
+      }
+    }
     if (wh > 0.5 && debounce('wall')) {
       ev(t, 'wall', b.p, wh);
       if (!hitWall) wallT = t;
@@ -1048,7 +1077,19 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
   let tier: Tier;
   let label: string;
   let note: string | null = null;
-  if (tackled) {
+  const T = setup.target;
+  if (T) {
+    // Training: on target or not.
+    const through = !T.gate || gateOk === true;
+    if (boardT >= 0 && through) {
+      tier = 'pass';
+      label = quality > 0.85 ? 'BULLSEYE!' : 'ON TARGET!';
+    } else {
+      tier = 'miss';
+      label = boardT >= 0 ? 'OUTSIDE THE CONES' : maxY > T.h + 0.4 ? 'OVER THE TOP' : 'MISSED THE BOARD';
+      note = boardT >= 0 ? 'Thread it between the cones' : maxY > T.h + 0.4 ? 'Keep it on the ground: strike higher on the ball' : 'Aim at the middle of the board';
+    }
+  } else if (tackled) {
     tier = 'miss';
     label = setup.controls === 'drag' ? 'TACKLED' : 'CLOSED DOWN';
     note = setup.controls === 'drag' ? 'A cleaner contact gets it away' : 'Get your shot away quicker';

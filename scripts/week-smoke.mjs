@@ -35,15 +35,13 @@ console.log('card:', await page.evaluate(() => document.querySelector('.ec-text'
 await page.click('.event-card .btn');
 await page.waitForTimeout(400);
 await page.screenshot({ path: `${out}/w-2-week.png` });
-await page.click('.wp-actions >> text=Rest');
-await page.waitForTimeout(300);
-console.log('after rest', JSON.stringify(await page.evaluate(() => ({ e: window.__topbins.useCareer.getState().energy, s: window.__topbins.useCareer.getState().week.sessions }))));
 await page.click('.wp-actions >> text=Train');
 await page.waitForTimeout(400);
 await page.screenshot({ path: `${out}/w-3-train.png` });
 const before = await page.evaluate(() => window.__topbins.useCareer.getState().stats.shooting);
-await page.click('.dl-drill:has-text("Finishing") .btn');
-for (let k = 0; k < 5; k++) {
+const which = process.env.DRILL ?? 'Passing';
+await page.click(`.dl-drill:has-text("${which}") .btn`);
+for (let k = 0; k < 3; k++) {
   await page.waitForFunction(() => window.__topbins.useGame.getState().phase === 'aim', null, { timeout: 20000 });
   await page.waitForTimeout(500);
   if (k === 0) await page.screenshot({ path: `${out}/w-4-drill.png` });
@@ -52,15 +50,16 @@ for (let k = 0; k < 5; k++) {
     const s = useGame.getState();
     const st = s.setup;
     const b = st.ball;
-    const tx = b.x > 0 ? -3 : 3;
-    const dd = { x: tx - b.x, z: 0 - b.z };
+    const T = st.target;
+    const tx = T ? T.x : b.x > 0 ? -3.2 : 3.2;
+    const dd = { x: tx - b.x, z: (T ? T.z : 0) - b.z };
     const yaw = Math.atan2(st.toGoal.x * dd.z - st.toGoal.z * dd.x, st.toGoal.x * dd.x + st.toGoal.z * dd.z);
-    s.releaseAim(yaw, 0.78);
+    s.releaseAim(yaw, T ? 0.45 : 0.7);
     useGame.getState().strike(useGame.getState().sweet);
   });
   await page.waitForFunction(() => ['summary'].includes(window.__topbins.useGame.getState().phase), null, { timeout: 30000 });
   const label = await page.evaluate(() => window.__topbins.useGame.getState().banner?.label);
-  if (k === 4) await page.screenshot({ path: `${out}/w-5-drill-last.png` });
+  if (k === 1) await page.screenshot({ path: `${out}/w-5-drill-result.png` });
   console.log('  kick', k + 1, label);
   await page.click('.summary .btn.go');
 }
@@ -70,6 +69,9 @@ const res = await page.evaluate(() => ({ r: window.__topbins.useGame.getState().
 console.log('drill', JSON.stringify(res), 'shooting before', before.toFixed(2));
 await page.click('text=Back to the week');
 await page.waitForTimeout(500);
+await page.click('.wp-actions >> text=Rest');
+await page.waitForTimeout(300);
+console.log('after rest', JSON.stringify(await page.evaluate(() => ({ e: window.__topbins.useCareer.getState().energy, s: window.__topbins.useCareer.getState().week.sessions }))));
 await page.screenshot({ path: `${out}/w-7-week-done.png` });
 await page.click('text=Play match');
 await page.waitForTimeout(600);

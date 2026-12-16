@@ -2389,22 +2389,65 @@ table.league tr.opp {
   justify-content: center;
   margin-top: 2px;
 }
-.dp-pips span {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  border: 2px solid var(--navy);
-  background: rgba(255, 255, 255, 0.6);
+.dp-pips .hex {
+  position: relative;
+  width: 22px;
+  height: 24px;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  background: #0d2b66;
+  display: grid;
+  place-items: center;
 }
-.dp-pips span.now {
-  background: #fff;
-  box-shadow: 0 0 0 2px var(--yellow);
+.dp-pips .hex::before {
+  content: '';
+  position: absolute;
+  inset: 2.5px;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  background: linear-gradient(160deg, #3d7bff, #0b4bbf 70%);
 }
-.dp-pips span.hit {
-  background: #3fd46a;
+.dp-pips .hex i {
+  position: relative;
+  font-style: normal;
+  font-weight: 900;
+  font-size: 12px;
+  color: #fff;
 }
-.dp-pips span.miss {
-  background: #ff4d6d;
+.dp-pips .hex.now::before {
+  background: linear-gradient(160deg, #7aa6ff, #2a63e0 70%);
+}
+.dp-pips .hex.hit::before {
+  background: linear-gradient(160deg, #3d7bff, #0b4bbf 70%);
+}
+.dp-pips .hex.hit i {
+  color: #49e06e;
+  font-size: 14px;
+}
+.dp-pips .hex.miss i {
+  color: #ff6b85;
+}
+.dp-pips {
+  gap: 10px;
+}
+.stars {
+  letter-spacing: 1px;
+}
+.stars span {
+  color: #d5d9e6;
+}
+.stars span.on {
+  color: #ffc21a;
+  text-shadow: 0 1px 0 var(--navy);
+}
+.stars.big {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  font-size: 54px;
+  line-height: 1;
+  margin: 8px 0 4px;
+}
+.stars.big span {
+  -webkit-text-stroke: 3px var(--navy);
 }
 
 /* The week: meters, sessions, event cards, drills */

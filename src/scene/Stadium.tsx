@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import * as THREE from 'three';
 import { live } from '../game/live';
 import { useGame } from '../game/store';
+import { TrainingGround } from './Training';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { adsTexture, fanTexture, goalBoardsTexture, PITCH, pitchTexture, toon, vertexToon } from './textures';
 
@@ -250,6 +251,8 @@ function Floodlights() {
 
 export function Stadium() {
   const pitch = useMemo(() => pitchTexture(), []);
+  // Drills happen at the training ground, not in front of a crowd.
+  const training = useGame((s) => (s.screen === 'play' && !!s.drill) || s.screen === 'drillEnd');
   return (
     <group>
       <Sky />
@@ -262,10 +265,16 @@ export function Stadium() {
         <planeGeometry args={[160, 160]} />
         <meshLambertMaterial color="#2f8a3a" />
       </mesh>
-      <Ads />
-      <Stands />
-      <Crowd />
-      <Floodlights />
+      {training ? (
+        <TrainingGround />
+      ) : (
+        <>
+          <Ads />
+          <Stands />
+          <Crowd />
+          <Floodlights />
+        </>
+      )}
     </group>
   );
 }

@@ -5,6 +5,7 @@ import { AdaptiveDpr, CameraRig, Director } from './Director';
 import { Goal } from './Goal';
 import { HubPlayer } from './HubPlayer';
 import { Stadium } from './Stadium';
+import { DrillProps } from './Training';
 
 export function GameScene() {
   return (
@@ -14,6 +15,7 @@ export function GameScene() {
       <fog attach="fog" args={['#cfeaff', 70, 190]} />
       <Stadium />
       <Goal />
+      <DrillProps />
       <Wall />
       <Keeper />
       <Taker />

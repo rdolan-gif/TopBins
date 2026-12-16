@@ -136,7 +136,11 @@ The clock runs between your moments with a ticker of goals. You get a **match ra
   - After each match you get **two sessions** before the next one: a **training drill** or **rest**. You can skip them and go straight to the match.
   - **Energy (0–100):** a match costs 25, a drill 20; rest gives 35 back and you recover 15 a week anyway. Under 60 your **sweet spot shrinks** on matchday (down to 70% when exhausted), so training every session wears you out.
   - **Morale (0–100)** nudges the sweet spot ±8%. **Fame (0–100)** comes from cards and will matter for transfers.
-  - **Drills** (Train tab): Finishing (shooting), Passing (passing), Free kicks (power) and Penalties (composure). Five kicks each in the normal controls; hits fill the pips, and the result grows the drill's stat (more for more hits and perfect contacts, more when you're young; a good drill is worth less than a good match). Best scores are kept. Free practice of any situation is still there, with no stat gains.
+  - **Drills** (Train tab), modelled on Mini Soccer Star's: **three attempts**, each set up a little differently and harder, at the **training ground** (chain-link fence, trees, a road with parked cars, a bench, red mannequins) instead of the stadium. Three hexagons at the top tick green for each success, and the drill is rated **0–3 stars** (best kept).
+    - Finishing (shooting): a one-on-one, then two from the edge of the box.
+    - Passing (passing): through a gate of cones into a **rebounder board** (it really bounces off it), with dotted guide lines through the cones; the gate tightens and the angle widens each time. Over the top or round the cones doesn't count.
+    - Free kicks (power) and Penalties (composure): the wall and keeper get trickier each attempt.
+    - The result grows the drill's stat (more for more stars and perfect contacts, more when you're young; a good drill is worth less than a good match). Free practice of any situation is still there, with no stat gains.
   - **Wages** are paid every match week (£20 petrol money at the pub, then your contract wage).
 - **Event cards** (built): after about half the matches something happens: a kebab at 1am, the landlord's beer-mat deal, a viral crossbar challenge, a dodgy boot deal with "Nike-ey", reality TV, Big Kev's Tyres billboard, mum's roast... Two or three choices with their effects shown (money, energy, morale, fame, a stat point), some of them gambles that can go the other way. Pub-only and pro-only cards; no repeats within six cards.
 - **Traits (roguelike build choices):** at certain levels you pick 1 of 3 random traits. For example:
@@ -223,6 +227,8 @@ The clock runs between your moments with a ticker of goals. You get a **match ra
 ---
 
 ## 9. Art direction
+
+- **The ball** is styled after the Mitre Ultimax look (white, three bold swept navy fins with yellow and red accent stripes, faint panel seams), with no maker's marks.
 
 **Stylised semi-realistic characters:** a cross between chunky blocky avatars and semi-realistic sports-game players.
 - **Proportions:** slightly enlarged head and hands, solid blocky torso and limbs with bevelled edges, but realistic poses and animation.

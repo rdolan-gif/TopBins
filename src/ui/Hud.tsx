@@ -465,7 +465,7 @@ function subtitle(s: ShotSetup) {
     case 'volley':
       return 'Cut-back incoming';
     case 'pass':
-      return s.receive === 'control' ? 'Pick your pass' : 'Play your teammate in';
+      return s.target ? 'Through the cones' : s.receive === 'control' ? 'Pick your pass' : 'Play your teammate in';
   }
 }
 
@@ -657,7 +657,9 @@ function DrillProgress() {
       </div>
       <div className="dp-pips">
         {Array.from({ length: def.kicks }, (_, i) => (
-          <span key={i} className={i < drill.marks.length ? (drill.marks[i] ? 'hit' : 'miss') : i === drill.kick ? 'now' : ''} />
+          <span key={i} className={`hex ${i < drill.marks.length ? (drill.marks[i] ? 'hit' : 'miss') : i === drill.kick ? 'now' : ''}`}>
+            <i>{i < drill.marks.length ? (drill.marks[i] ? '✓' : '✕') : ''}</i>
+          </span>
         ))}
       </div>
     </div>

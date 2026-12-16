@@ -1,8 +1,11 @@
 // The week between matches (DESIGN.md section 4): two sessions to fill with training drills or
 // rest, energy that matches and drills use up, and wages paid each week.
 
-import type { MomentType, Tier } from './shot';
+import type { MomentType, ShotSetup, Tier } from './shot';
 import type { Stats } from './player';
+import { base, generateMoment } from './moments';
+import { BALL_R } from './constants';
+import { norm, rng, v3 } from './math';
 
 export const SESSIONS = 2; // per week
 export const ENERGY = {
@@ -23,10 +26,10 @@ export interface Drill {
 }
 
 export const DRILLS: Drill[] = [
-  { id: 'finishing', name: 'Finishing', stat: 'shooting', types: ['edge', 'oneOnOne'], kicks: 5, blurb: 'Five chances in and around the box. Find the corners.' },
-  { id: 'passing', name: 'Passing', stat: 'passing', types: ['pass'], kicks: 5, blurb: 'Five passes into runners. Weight them into their stride.' },
-  { id: 'freekicks', name: 'Free kicks', stat: 'power', types: ['freekick'], kicks: 5, blurb: 'Five free kicks over the wall. Strike through the ball.' },
-  { id: 'penalties', name: 'Penalties', stat: 'composure', types: ['penalty'], kicks: 5, blurb: 'Five from the spot with the keeper trying to put you off.' },
+  { id: 'finishing', name: 'Finishing', stat: 'shooting', types: ['oneOnOne', 'edge'], kicks: 3, blurb: 'One-on-one, then two from the edge of the box. Find the corners.' },
+  { id: 'passing', name: 'Passing', stat: 'passing', types: ['pass'], kicks: 3, blurb: 'Through the cones into the rebounder. The gate gets tighter.' },
+  { id: 'freekicks', name: 'Free kicks', stat: 'power', types: ['freekick'], kicks: 3, blurb: 'Three free kicks over the wall, each one trickier.' },
+  { id: 'penalties', name: 'Penalties', stat: 'composure', types: ['penalty'], kicks: 3, blurb: 'Three from the spot. The keeper gets sharper every time.' },
 ];
 
 export const drillById = (id: string) => DRILLS.find((d) => d.id === id) ?? DRILLS[0];
@@ -58,3 +61,51 @@ export const energyWord = (e: number) => (e >= 75 ? 'Fresh' : e >= 50 ? 'Fine' :
 
 /** Weekly pay: the contract wage, or petrol money from the landlord at the pub. */
 export const weeklyPay = (wage: number | undefined) => wage ?? 20;
+
+// ---------------------------------------------------------------------------
+// The three attempts of each drill: the same idea, set up a little differently each time and
+// getting harder.
+
+/** The setup for one attempt at a drill. */
+export function drillSetup(id: Drill['id'], attempt: number, seed: number): ShotSetup {
+  const a = Math.max(0, Math.min(2, attempt));
+  if (id === 'passing') return boardPass(a, seed);
+  seed += a * 7919; // a different spot each attempt
+  const s =
+    id === 'finishing'
+      ? generateMoment((['oneOnOne', 'edge', 'edge'] as const)[a], seed, 0.1 * a)
+      : id === 'freekicks'
+        ? generateMoment('freekick', seed, 0.15 * a)
+        : generateMoment('penalty', seed, 0.3 * a);
+  return { ...s, title: `${drillById(id).name.toUpperCase()} ${a + 1}/3` };
+}
+
+/** Passing: through a gate of cones into a rebounder board, from further and wider each time. */
+function boardPass(a: number, seed: number): ShotSetup {
+  const r = rng(seed * 13 + a);
+  const side = r() < 0.5 ? -1 : 1;
+  const spots = [
+    { x: 0, z: 26, gate: 1.5 },
+    { x: side * 6, z: 28, gate: 1.25 },
+    { x: -side * 8, z: 31, gate: 1.05 },
+  ];
+  const sp = spots[a];
+  const board = { x: (r() * 2 - 1) * 1.2, z: 14 };
+  const ball = v3(sp.x, BALL_R, sp.z);
+  const toBoard = norm(v3(board.x - ball.x, 0, board.z - ball.z));
+  // The gate sits 40% of the way along, square to the pass.
+  const gate = { x: ball.x + (board.x - ball.x) * 0.6, z: ball.z + (board.z - ball.z) * 0.6, halfW: sp.gate };
+  const s = base('pass', seed, 0, ball, toBoard);
+  return {
+    ...s,
+    title: `PASSING ${a + 1}/3`,
+    controls: 'drag',
+    speed: [7, 30],
+    runup: 0.3,
+    aimElev: 0,
+    distance: Math.hypot(board.x - ball.x, board.z - ball.z),
+    target: { x: board.x, z: board.z, halfW: 0.95, h: 0.85, gate },
+    keeper: { ...s.keeper },
+    view: { from: ball, dir: toBoard },
+  };
+}
