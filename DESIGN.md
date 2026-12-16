@@ -131,7 +131,14 @@ The clock runs between your moments with a ticker of goals. You get a **match ra
   - Weak Foot
   - Stamina
 - **Hidden:** fitness, morale, injury proneness, ageing curve.
-- **XP from matches and training → stat points.** Training sessions are mini-drills (target practice, the wall, crossbar challenge). Scoring well in a drill gives bonus XP.
+- **Built so far:** four stats (shooting, passing, power, composure) that grow from matches and training and nudge the controls (sweet-spot size, power, time on the ball). Energy, morale and fame are live meters (below).
+- **The week between matches** (built):
+  - After each match you get **two sessions** before the next one: a **training drill** or **rest**. You can skip them and go straight to the match.
+  - **Energy (0–100):** a match costs 25, a drill 20; rest gives 35 back and you recover 15 a week anyway. Under 60 your **sweet spot shrinks** on matchday (down to 70% when exhausted), so training every session wears you out.
+  - **Morale (0–100)** nudges the sweet spot ±8%. **Fame (0–100)** comes from cards and will matter for transfers.
+  - **Drills** (Train tab): Finishing (shooting), Passing (passing), Free kicks (power) and Penalties (composure). Five kicks each in the normal controls; hits fill the pips, and the result grows the drill's stat (more for more hits and perfect contacts, more when you're young; a good drill is worth less than a good match). Best scores are kept. Free practice of any situation is still there, with no stat gains.
+  - **Wages** are paid every match week (£20 petrol money at the pub, then your contract wage).
+- **Event cards** (built): after about half the matches something happens: a kebab at 1am, the landlord's beer-mat deal, a viral crossbar challenge, a dodgy boot deal with "Nike-ey", reality TV, Big Kev's Tyres billboard, mum's roast... Two or three choices with their effects shown (money, energy, morale, fame, a stat point), some of them gambles that can go the other way. Pub-only and pro-only cards; no repeats within six cards.
 - **Traits (roguelike build choices):** at certain levels you pick 1 of 3 random traits. For example:
   - Rocket Left Foot
   - Knuckleball Specialist
@@ -255,7 +262,7 @@ The clock runs between your moments with a ticker of goals. You get a **match ra
    - *Must feel great before anything else is built.*
 2. **All scenario types:** penalty, corner (taking and heading), 1-on-1, edge of the box, cutback volley, pass-to-assist. Difficulty scaling.
 3. **Player and match:** procedural characters with animations, kits, the match flow (2–4 attacks with a win/draw target: continuous small-sided match play you control with pull-back passes and shots, plus set pieces), match rating, celebrations.
-4. **Career loop:** *(started: season skeleton done: autosaved career, seasons in the real English divisions (parody names), simulated results and a live table, three up / three down across the whole pyramid, birthdays, four stats (shooting, passing, power, composure) that grow from matches and nudge the controls)*. Still to do: calendar, energy, training drills, XP and stats, traits, selection, contracts and transfers, ageing, season end.
+4. **Career loop:** *(started: season skeleton done: autosaved career, seasons in the real English divisions (parody names), simulated results and a live table, three up / three down across the whole pyramid, birthdays, four stats (shooting, passing, power, composure) that grow from matches and nudge the controls)*. Since then: the week between matches (energy, rest, training drills, wages) and event cards. Still to do: traits, selection, contract renewals and transfers, ageing, career end.
 5. **World:** leagues, generated clubs and players, table and fixtures, cups, the national team.
 6. **Off-pitch life:** money, shop (cars, houses, pets), partners, social events, agent, media, event cards.
 7. **Roguelike meta:** career end, career card, legacy unlocks, Hall of Fame, next-generation starts.

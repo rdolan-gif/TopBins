@@ -3,6 +3,8 @@ import { audio } from '../game/audio';
 import type { TeamKit } from '../game/look';
 import { pubTown } from '../sim/places';
 import { PubPicker, Title } from './Title';
+import { DrillEnd, energyTone } from './Week';
+import { energyWord } from '../sim/week';
 import { useCareer } from '../game/career';
 import { useGame } from '../game/store';
 import { STAT_NAMES, Stats } from '../sim/player';
@@ -221,6 +223,18 @@ function FixtureContext({ opp }: { opp: string }) {
   );
 }
 
+/** How you are going into the game: tired legs mean a smaller sweet spot. */
+function EnergyLine() {
+  const energy = useCareer((s) => s.energy);
+  const morale = useCareer((s) => s.morale);
+  return (
+    <div className={`energy-line ${energyTone(energy)}`}>
+      Energy {Math.round(energy)} · {energyWord(energy)} · morale {Math.round(morale)}
+      {energy < 35 ? ' · tired legs: smaller sweet spot' : ''}
+    </div>
+  );
+}
+
 function Prematch() {
   const league = useCareer((s) => s.season.tier);
   const match = useGame((s) => s.match)!;
@@ -250,6 +264,7 @@ function Prematch() {
           {match.plan.tutorial && <b className="tut-note"> Your first game: the gaffer will talk you through it.</b>}
         </p>
         <FixtureContext opp={match.plan.opp.name} />
+        <EnergyLine />
         <div className="row-actions">
           <button className="btn ghost" onClick={() => st.goHome()}>
             Back
@@ -459,6 +474,7 @@ export function Screens() {
   if (screen === 'title') return <Title />;
   if (screen === 'pubs') return <PubPicker />;
   if (screen === 'home') return <Hub />;
+  if (screen === 'drillEnd') return <DrillEnd />;
   if (screen === 'prematch') return <Prematch />;
   if (screen === 'interlude') return <Interlude />;
   if (screen === 'fulltime') return <Fulltime />;

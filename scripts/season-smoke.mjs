@@ -22,6 +22,7 @@ await page.evaluate(() => {
   const k = useCareer.getState;
   while (k().season.tier === 0 && k().season.round < k().season.rounds.length) k().recordMatch([2, 1], 7, { goals: 1, assists: 0, onTarget: 1, passes: 2, rating: 7 });
   if (k().season.tier === 0) k().signContract(k().offers()[0]);
+  useCareer.setState({ week: { ...k().week, card: null } });
   useGame.getState().openHub('home');
 });
 await page.waitForTimeout(300);
@@ -52,6 +53,7 @@ await page.evaluate(() => {
     const r = [[2, 0], [1, 1], [3, 1], [0, 1], [2, 1]][i++ % 5];
     useCareer.getState().recordMatch(r, 7.2, { goals: r[0] > 1 ? 1 : 0, assists: 0, onTarget: 1, passes: 2, rating: 7.2 });
   }
+  useCareer.setState({ week: { ...useCareer.getState().week, card: null } }); // no event cards in the way
 });
 await page.click('text=Table');
 await page.waitForTimeout(500);

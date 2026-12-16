@@ -2372,3 +2372,342 @@ table.league tr.opp {
   margin: 10px 0 4px;
   box-shadow: 0 3px 0 var(--navy);
 }
+
+/* Training drills */
+.drill-progress {
+  margin-bottom: 2px;
+}
+.dp-name {
+  font-family: var(--display);
+  font-size: 12px;
+  color: var(--yellow);
+  text-shadow: 0 1px 0 var(--navy);
+}
+.dp-pips {
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+  margin-top: 2px;
+}
+.dp-pips span {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--navy);
+  background: rgba(255, 255, 255, 0.6);
+}
+.dp-pips span.now {
+  background: #fff;
+  box-shadow: 0 0 0 2px var(--yellow);
+}
+.dp-pips span.hit {
+  background: #3fd46a;
+}
+.dp-pips span.miss {
+  background: #ff4d6d;
+}
+
+/* The week: meters, sessions, event cards, drills */
+.week-panel {
+  background: #fff;
+  color: var(--navy);
+  border: 4px solid var(--navy);
+  border-radius: 18px;
+  box-shadow: 0 5px 0 var(--navy);
+  padding: 10px 12px 12px;
+  margin-top: 12px;
+}
+.wp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+.wp-title {
+  font-family: var(--display);
+  font-size: 17px;
+}
+.wp-money {
+  font-family: var(--display);
+  font-size: 17px;
+  color: #1b8a3a;
+}
+.meter-row {
+  display: grid;
+  grid-template-columns: 58px 1fr 66px;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  font-size: 12px;
+  font-weight: 800;
+}
+.mr-bar {
+  height: 10px;
+  border-radius: 6px;
+  background: #e6e8f0;
+  border: 2px solid var(--navy);
+  overflow: hidden;
+}
+.mr-fill {
+  height: 100%;
+  transition: width 0.4s ease;
+}
+.mr-fill.good {
+  background: #3fd46a;
+}
+.mr-fill.ok {
+  background: #ffc21a;
+}
+.mr-fill.bad {
+  background: #ff4d6d;
+}
+.mr-fill.fame {
+  background: #a55cff;
+}
+.mr-v {
+  text-align: right;
+}
+.wp-sessions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 8px 0;
+  font-size: 12px;
+  font-weight: 800;
+}
+.wp-dots {
+  display: flex;
+  gap: 5px;
+}
+.wp-dots span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--navy);
+  background: #e6e8f0;
+}
+.wp-dots span.on {
+  background: var(--yellow);
+}
+.wp-actions {
+  display: flex;
+  gap: 10px;
+}
+.wp-actions .btn {
+  height: 48px;
+}
+.wp-note {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  opacity: 0.7;
+  text-align: center;
+}
+.wp-note.warn {
+  color: #d1123f;
+  opacity: 1;
+}
+.event-backdrop {
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.event-card {
+  width: 100%;
+  max-width: 420px;
+  background: #fffaf0;
+  color: var(--navy);
+  border: 4px solid var(--navy);
+  border-radius: 20px;
+  box-shadow: 0 6px 0 var(--navy);
+  padding: 14px 14px 16px;
+  animation: coach-in 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+.ec-k {
+  font-weight: 900;
+  font-size: 12px;
+  color: #e0201b;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.ec-title {
+  font-family: var(--display);
+  font-size: 24px;
+  line-height: 1.05;
+  margin: 2px 0 6px;
+}
+.ec-text {
+  margin: 0 0 12px;
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.ec-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ec-choice {
+  font: inherit;
+  text-align: left;
+  color: var(--navy);
+  background: #fff;
+  border: 3px solid var(--navy);
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--navy);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ec-choice b {
+  font-family: var(--display);
+  font-size: 15px;
+  font-weight: 400;
+}
+.ec-choice:disabled {
+  opacity: 0.45;
+}
+.ec-fx {
+  font-size: 12px;
+  font-weight: 800;
+  opacity: 0.7;
+}
+.ec-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.ec-tags span {
+  font-weight: 900;
+  font-size: 13px;
+  padding: 3px 8px;
+  border-radius: 10px;
+  border: 2px solid var(--navy);
+}
+.ec-tags .up {
+  background: #c9f5d6;
+}
+.ec-tags .down {
+  background: #ffd6de;
+}
+.event-card .btn {
+  width: 100%;
+  flex: none;
+  height: 52px;
+}
+.drill-list {
+  margin-bottom: 14px;
+}
+.dl-head {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 900;
+  font-size: 13px;
+  color: var(--navy);
+  margin-bottom: 6px;
+}
+.dl-energy.bad {
+  color: #d1123f;
+}
+.dl-drill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fff;
+  color: var(--navy);
+  border: 3px solid var(--navy);
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--navy);
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.dl-text {
+  flex: 1;
+  min-width: 0;
+}
+.dl-name {
+  font-family: var(--display);
+  font-size: 16px;
+}
+.dl-stat {
+  font-family: inherit;
+  font-size: 12px;
+  color: #1b8a3a;
+}
+.dl-blurb {
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.75;
+}
+.dl-best {
+  font-size: 11px;
+  font-weight: 900;
+  opacity: 0.55;
+}
+.dl-drill .btn {
+  flex: none;
+  width: 76px;
+  height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.dl-drill .btn small {
+  font-family: system-ui, sans-serif;
+  font-size: 10px;
+  font-weight: 800;
+  margin-top: 3px;
+}
+.practice-k {
+  color: var(--navy);
+  margin: 4px 0 8px;
+}
+.de-marks {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 8px 0 2px;
+}
+.de-marks span {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--navy);
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  color: #fff;
+}
+.de-marks .hit {
+  background: #3fd46a;
+}
+.de-marks .miss {
+  background: #ff4d6d;
+}
+.de-score {
+  font-family: var(--display);
+  font-size: 34px;
+  text-align: center;
+}
+.energy-line {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 900;
+  text-align: center;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: #e8f9ee;
+}
+.energy-line.ok {
+  background: #fff4d1;
+}
+.energy-line.bad {
+  background: #ffe0e6;
+  color: #b0103a;
+}

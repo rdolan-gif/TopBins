@@ -13,12 +13,13 @@ import { useProfile } from './profile';
 import { generateMoment, randomMomentType } from '../sim/moments';
 import { MomentType, ShotInput, ShotRecord, ShotSetup, simulateShot, solveAim, strikeLaunch, sweetSpot, Tier, yawDir } from '../sim/shot';
 import { live } from './live';
+import { drillById, fatigue, isHit, moraleFactor } from '../sim/week';
 import { TEAM_KITS, TeamKit } from './look';
 
 /** 'contact': drag controls, after you pull back: the close-up of the ball, waiting for your tap.
  * 'live': open play running in the match engine (live.play) until your next decision. */
 export type Phase = 'aim' | 'power' | 'contact' | 'live' | 'runup' | 'cross' | 'flight' | 'result' | 'celebrate' | 'replay' | 'summary';
-export type Screen = 'title' | 'pubs' | 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime' | 'seasonEnd';
+export type Screen = 'title' | 'pubs' | 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime' | 'seasonEnd' | 'drillEnd';
 export type HubTab = 'home' | 'season' | 'train';
 
 export interface Kits {
@@ -67,6 +68,9 @@ export interface Banner {
 
 interface GameState {
   screen: Screen;
+  /** A training drill in progress (kicks in practice mode that count towards a stat). */
+  drill: { id: string; kick: number; hits: number; perfects: number; marks: boolean[] } | null;
+  drillResult: { id: string; hits: number; marks: boolean[]; gains: Partial<Stats> } | null;
   hubTab: HubTab;
   club: Club;
   match: MatchState | null;
@@ -121,6 +125,9 @@ interface GameState {
   setPractice: (mode: Mode, league: number) => void;
   openPractice: (open: boolean) => void;
   goHome: () => void;
+  startDrill: (id: string) => void;
+  /** After a drill kick: count it, then the next one (or the results). */
+  drillNext: () => void;
   startPractice: () => void;
   newMatch: () => void;
   /** The title screen ("Continue" / "New career"), and the pub picker for a new career. */
@@ -217,6 +224,12 @@ function careerClub(): Club {
   return makeClub(clubDef(c.club), c.season.tier);
 }
 /** Your stats on a kick you're taking (teammates play as they are). */
+/** Tired legs and low morale on matchday: a smaller sweet spot. */
+const matchday = () => {
+  const c = useCareer.getState();
+  return fatigue(c.energy) * moraleFactor(c.morale);
+};
+
 const withStats = (setup: ShotSetup, you: boolean) => (you ? applyStats(setup, useCareer.getState().stats) : setup);
 
 export const useGame = create<GameState>((set, get) => {
@@ -227,6 +240,8 @@ export const useGame = create<GameState>((set, get) => {
   return {
     ...freshKick(firstSeed, 0, loadMode(), Math.min(MAX_TIER, loadNum('topbins.league', 1))),
     screen: 'title',
+    drill: null,
+    drillResult: null,
     hubTab: 'home',
     club: careerClub(),
     match: null,
@@ -315,7 +330,7 @@ export const useGame = create<GameState>((set, get) => {
         yaw,
         power,
         sweet: sweetSpot(s.setup, yaw, power),
-        sweetR: sweetRadius(pass, stats, s.setup.difficulty),
+        sweetR: sweetRadius(pass, stats, s.setup.difficulty) * (s.match && you ? matchday() : 1),
       });
     },
     decide: () => {
@@ -504,7 +519,45 @@ export const useGame = create<GameState>((set, get) => {
       live.play = null;
       resetLive();
       // No career yet (practice from the title screen): back to the title.
-      set({ screen: useCareer.getState().begun ? 'home' : 'title', match: null, practiceOpen: false, cast: null, passage: null });
+      set({ screen: useCareer.getState().begun ? 'home' : 'title', match: null, practiceOpen: false, cast: null, passage: null, drill: null });
+    },
+    startDrill: (id) => {
+      const drill = drillById(id);
+      const club = careerClub();
+      live.play = null;
+      resetLive();
+      live.netHits.length = 0;
+      const league = Math.max(1, club.tier);
+      set({
+        screen: 'play',
+        match: null,
+        cast: null,
+        passage: null,
+        practiceOpen: false,
+        kits: { ...PRACTICE_KITS, mine: club.kit },
+        league,
+        drill: { id, kick: 0, hits: 0, perfects: 0, marks: [] },
+        drillResult: null,
+        ...freshKick(newSeed(), 0, drill.types[0], league),
+        kickNo: get().kickNo + 1,
+      });
+    },
+    drillNext: () => {
+      const s = get();
+      const d = s.drill;
+      if (!d) return;
+      const def = drillById(d.id);
+      const hit = isHit(s.banner?.tier);
+      const perfect = !!s.record?.launch?.perfect;
+      const next = { ...d, kick: d.kick + 1, hits: d.hits + (hit ? 1 : 0), perfects: d.perfects + (perfect ? 1 : 0), marks: [...d.marks, hit] };
+      resetLive();
+      live.netHits.length = 0;
+      if (next.kick >= def.kicks) {
+        const gains = useCareer.getState().finishDrill(d.id, next.hits, next.perfects);
+        set({ screen: 'drillEnd', drill: null, drillResult: { id: d.id, hits: next.hits, marks: next.marks, gains } });
+        return;
+      }
+      set({ drill: next, ...freshKick(newSeed(), 0, def.types[next.kick % def.types.length], s.league), kickNo: s.kickNo + 1 });
     },
     startPractice: () => {
       const s = get();
@@ -544,7 +597,7 @@ export const useGame = create<GameState>((set, get) => {
     openHub: (hubTab) => {
       resetLive();
       const club = careerClub();
-      set({ screen: 'home', hubTab, club, league: club.tier, match: null, practiceOpen: false, cast: null, passage: null });
+      set({ screen: 'home', hubTab, club, league: club.tier, match: null, practiceOpen: false, cast: null, passage: null, drill: null, drillResult: null });
     },
     nextSeason: () => {
       useCareer.getState().startNextSeason();

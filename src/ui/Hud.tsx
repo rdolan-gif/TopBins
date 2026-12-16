@@ -10,6 +10,7 @@ import { BALL_R } from '../sim/constants';
 import { arrowLength } from '../scene/Actors';
 import { LiveScore, Screens } from './Screens';
 import { Coach, SweetMarker } from './Coach';
+import { drillById } from '../sim/week';
 import { LEAGUE_NAMES } from '../sim/season';
 
 const YAW_PER_PX = 0.085 * DEG;
@@ -526,6 +527,7 @@ function TopBar() {
   const shots = useGame((s) => s.shots);
   const league = useGame((s) => s.league);
   const inMatch = useGame((s) => !!s.match);
+  const drill = useGame((s) => s.drill);
   const hero = useGame((s) => s.cast?.hero);
   const mate = hero && !hero.you ? hero : null;
   const [muted, setMuted] = useState(false);
@@ -535,8 +537,9 @@ function TopBar() {
         <span className="k">SCORE</span>
         <span className="v">{score.toLocaleString()}</span>
       </div>
-      <button className="center-info" onClick={() => !inMatch && useGame.getState().openPractice(true)} aria-label={inMatch ? setup.title : 'Practice settings'}>
+      <button className="center-info" onClick={() => !inMatch && !drill && useGame.getState().openPractice(true)} aria-label={inMatch ? setup.title : 'Practice settings'}>
         {inMatch && <LiveScore />}
+        {drill && <DrillProgress />}
         <div className="moment">{setup.title}</div>
         <div className="dist">{setup.type === 'corner' || setup.type === 'pass' || inMatch ? '' : `${setup.distance.toFixed(0)}m`}</div>
         {mate && (
@@ -546,7 +549,7 @@ function TopBar() {
         )}
         <div className="sub">
           {subtitle(setup)}
-          {inMatch ? '' : ` · L${league} ▾`}
+          {inMatch || drill ? '' : ` · L${league} ▾`}
         </div>
       </button>
       <div className={`pill streak ${streak >= 3 ? 'hot' : ''}`}>
@@ -643,6 +646,24 @@ function ReplayTag() {
   );
 }
 
+/** Training: which drill, and a pip per kick (filled for a hit). */
+function DrillProgress() {
+  const drill = useGame((s) => s.drill)!;
+  const def = drillById(drill.id);
+  return (
+    <div className="drill-progress">
+      <div className="dp-name">
+        {def.name} drill · {Math.min(drill.kick + 1, def.kicks)}/{def.kicks}
+      </div>
+      <div className="dp-pips">
+        {Array.from({ length: def.kicks }, (_, i) => (
+          <span key={i} className={i < drill.marks.length ? (drill.marks[i] ? 'hit' : 'miss') : i === drill.kick ? 'now' : ''} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Summary() {
   const phase = useGame((s) => s.phase);
   const banner = useGame((s) => s.banner);
@@ -650,6 +671,20 @@ function Summary() {
   // In a match, a goal's replay loops until you carry on.
   if (phase !== 'summary' && !(inMatch && phase === 'replay')) return null;
   const goal = banner && ['goal', 'topbins', 'screamer', 'assist'].includes(banner.tier);
+  const drill = useGame.getState().drill;
+  if (drill) {
+    const last = drill.kick + 1 >= drillById(drill.id).kicks;
+    return (
+      <div className="summary">
+        <button className="btn ghost" onClick={() => useGame.getState().startReplay()}>
+          ⟲ Replay
+        </button>
+        <button className="btn go" onClick={() => useGame.getState().drillNext()}>
+          {last ? 'Finish drill ▸' : 'Next ▸'}
+        </button>
+      </div>
+    );
+  }
   if (inMatch)
     return (
       <div className="summary">

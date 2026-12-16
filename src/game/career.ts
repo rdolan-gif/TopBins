@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { PUB_TIER } from '../sim/clubs';
 import { contractOffers, Offer } from '../sim/contracts';
 import { pubTown } from '../sim/places';
+import { cardById, drawCard, effectTags, Effects, resolve } from '../sim/events';
+import { drillById, drillGrowth, ENERGY, SESSIONS, weeklyPay } from '../sim/week';
 import { generateClub } from '../sim/match';
 import { MatchContribution, matchGrowth, muscleFor, seasonGrowth, START_AGE, START_STATS, Stats } from '../sim/player';
 import { fate, Fate, newSeason, nextWorld, playRound, position, Season, seasonOver, startingWorld, World } from '../sim/season';
@@ -45,6 +47,13 @@ export interface CareerData {
   season: Season;
   log: MatchLog[]; // this season
   history: SeasonSummary[];
+  energy: number; // 0..100: matches and drills use it, rest gets it back
+  money: number; // £
+  fame: number; // 0..100
+  morale: number; // 0..100
+  week: { sessions: number; card: string | null }; // sessions left before the next match; an event card waiting
+  recentCards: string[]; // so the same thing doesn't keep happening
+  best: Record<string, number>; // best drill scores
   begun?: boolean; // you've picked your pub (a career made only so the app has something to show is not begun)
   tutorial?: boolean; // the next match is your first: the coach talks you through it
 }
@@ -61,6 +70,12 @@ interface Career extends CareerData {
   /** A new career at the pub you picked; your first match is the tutorial. */
   begin: (pub: string) => void;
   finishTutorial: () => void;
+  /** A week's session: put your feet up... */
+  rest: () => void;
+  /** ...or a training drill (hits out of its kicks). Returns the stat gains. */
+  finishDrill: (id: string, hits: number, perfects: number) => Partial<Stats>;
+  /** Answer the event card: what happened and its effects as labels. */
+  answerCard: (choice: number) => { text: string; tags: string[] } | null;
 }
 
 const newSeed = () => (Math.random() * 2 ** 31) | 0;
@@ -78,6 +93,13 @@ function fresh(pub?: string): CareerData {
     season: newSeason(club, PUB_TIER, 0, newSeed(), world),
     log: [],
     history: [],
+    energy: ENERGY.max,
+    money: 0,
+    fame: 0,
+    morale: 60,
+    week: { sessions: SESSIONS, card: null },
+    recentCards: [],
+    best: {},
     begun: !!pub,
     tutorial: !!pub,
   };
@@ -92,7 +114,8 @@ function load(): CareerData {
     if (raw) {
       const d = JSON.parse(raw) as CareerData;
       // Saves from before the title screen were careers already under way.
-      if (d.v === 2 && d.season?.rounds && d.world) return { ...d, begun: d.begun ?? true };
+      if (d.v === 2 && d.season?.rounds && d.world)
+        return { ...WEEK_DEFAULTS, ...d, begun: d.begun ?? true };
     }
   } catch {
     /* fall through */
@@ -102,8 +125,8 @@ function load(): CareerData {
 
 function save(d: CareerData) {
   try {
-    const { v, club, world, contract, age, stats, season, log, history, begun, tutorial } = d;
-    localStorage.setItem(KEY, JSON.stringify({ v, club, world, contract, age, stats, season, log, history, begun, tutorial }));
+    const { v, club, world, contract, age, stats, season, log, history, begun, tutorial, energy, money, fame, morale, week, recentCards, best } = d;
+    localStorage.setItem(KEY, JSON.stringify({ v, club, world, contract, age, stats, season, log, history, begun, tutorial, energy, money, fame, morale, week, recentCards, best }));
   } catch {
     /* private mode: this session only */
   }
@@ -130,6 +153,33 @@ function summarise(s: CareerData): SeasonSummary {
   };
 }
 
+/** Older saves (from before the week existed) start with these. */
+const WEEK_DEFAULTS = { energy: ENERGY.max, money: 0, fame: 0, morale: 60, week: { sessions: SESSIONS, card: null }, recentCards: [] as string[], best: {} as Record<string, number> };
+
+const clamp = (v: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, v));
+
+/** Whole-point stat gains between two stat lines (what the screens show). */
+function gainsOf(before: Stats, after: Stats): Partial<Stats> {
+  const gains: Partial<Stats> = {};
+  (Object.keys(after) as (keyof Stats)[]).forEach((k) => {
+    const d = Math.floor(after[k]) - Math.floor(before[k]);
+    if (d > 0) gains[k] = d;
+  });
+  return gains;
+}
+
+function applyEffects(s: CareerData, e: Effects): Partial<CareerData> {
+  const stats = { ...s.stats };
+  for (const [k, v] of Object.entries(e.stats ?? {})) stats[k as keyof Stats] = clamp(stats[k as keyof Stats] + (v ?? 0), 1, 99);
+  return {
+    money: Math.max(0, s.money + (e.money ?? 0)),
+    energy: clamp(s.energy + (e.energy ?? 0)),
+    fame: clamp(s.fame + (e.fame ?? 0)),
+    morale: clamp(s.morale + (e.morale ?? 0)),
+    stats,
+  };
+}
+
 export const useCareer = create<Career>((set, get) => {
   const initial = load();
   save(initial);
@@ -152,7 +202,17 @@ export const useCareer = create<Career>((set, get) => {
       const home = f.home === 0;
       const opp = s.season.clubs[home ? f.away : f.home];
       const log = [...s.log, { round: s.season.round, opp, home, score, rating, goals: c.goals, assists: c.assists }];
-      commit({ stats, season, log });
+      // A new week: wages in, legs heavy, two sessions before the next one, and maybe something happens.
+      const card = drawCard(s.season.seed + s.season.round * 7919, s.season.tier > PUB_TIER, s.recentCards);
+      commit({
+        stats,
+        season,
+        log,
+        energy: clamp(s.energy - ENERGY.match + ENERGY.weekly),
+        money: s.money + weeklyPay(s.contract?.wage),
+        week: { sessions: SESSIONS, card },
+        recentCards: card ? [...s.recentCards, card].slice(-6) : s.recentCards,
+      });
       const gains: Partial<Stats> = {};
       (Object.keys(stats) as (keyof Stats)[]).forEach((k) => {
         const d = Math.floor(stats[k]) - Math.floor(before[k]);
@@ -196,5 +256,32 @@ export const useCareer = create<Career>((set, get) => {
     newCareer: () => commit(fresh()),
     begin: (pub) => commit({ ...fresh(pub) }),
     finishTutorial: () => commit({ tutorial: false }),
+    rest: () => {
+      const s = get();
+      if (s.week.sessions <= 0) return;
+      commit({ energy: clamp(s.energy + ENERGY.rest), week: { ...s.week, sessions: s.week.sessions - 1 } });
+    },
+    finishDrill: (id, hits, perfects) => {
+      const s = get();
+      const drill = drillById(id);
+      const before = s.stats;
+      const stats = drillGrowth(before, s.age, drill, hits, perfects);
+      commit({
+        stats,
+        energy: clamp(s.energy - ENERGY.drill),
+        week: { ...s.week, sessions: Math.max(0, s.week.sessions - 1) },
+        best: { ...s.best, [id]: Math.max(s.best[id] ?? 0, hits) },
+      });
+      return gainsOf(before, stats);
+    },
+    answerCard: (i) => {
+      const s = get();
+      const card = s.week.card ? cardById(s.week.card) : null;
+      const choice = card?.choices[i];
+      if (!card || !choice) return null;
+      const out = resolve(choice, s.season.seed + s.season.round * 31 + i);
+      commit({ ...applyEffects(s, out.effects), week: { ...s.week, card: null } });
+      return { text: out.text, tags: effectTags(out.effects) };
+    },
   };
 });

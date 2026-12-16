@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { audio } from '../game/audio';
 import { pubTown } from '../sim/places';
 import { useCareer } from '../game/career';
+import { DrillList, EventCardView, WeekPanel } from './Week';
 import { useGame, HubTab, Mode } from '../game/store';
 import { MAX_TIER, PUB_TIER } from '../sim/clubs';
 import { clubDef, makeClub } from '../sim/match';
@@ -263,11 +264,11 @@ function SeasonTab() {
   );
 }
 
-const DRILLS: { mode: Mode; blurb: string }[] = [
+const PRACTICE: { mode: Mode; blurb: string }[] = [
   { mode: 'mixed', blurb: 'A bit of everything' },
   { mode: 'freekick', blurb: 'Curl it over the wall' },
   { mode: 'penalty', blurb: 'Beat the keeper from 12 yards' },
-  { mode: 'edge', blurb: 'Swipe to shoot under pressure' },
+  { mode: 'edge', blurb: 'Shoot with defenders closing' },
   { mode: 'oneOnOne', blurb: 'Through on goal' },
   { mode: 'pass', blurb: 'Weight a through ball' },
   { mode: 'corner', blurb: 'Pick out a teammate' },
@@ -280,16 +281,16 @@ function TrainTab() {
   const st = useGame.getState();
   return (
     <div className="hub-panel">
-      <div className="eyebrow">Practice any situation at your level ({leagueName(tier, myTown())})</div>
+      <DrillList />
+      <div className="eyebrow practice-k">Free practice: any situation, no stat gains ({leagueName(tier, myTown())})</div>
       <div className="drills">
-        {DRILLS.map((d) => (
+        {PRACTICE.map((d) => (
           <button key={d.mode} className="drill" onClick={() => (audio.unlock(), st.setPractice(d.mode, Math.max(1, tier)))}>
             <b>{d.mode === 'mixed' ? 'Mixed' : MOMENT_NAMES[d.mode as MomentType]}</b>
             <span>{d.blurb}</span>
           </button>
         ))}
       </div>
-      <p className="note">Training sessions that raise your stats are coming next. For now, stats grow from matches.</p>
     </div>
   );
 }
@@ -300,7 +301,13 @@ export function Hub() {
     <div className={`screen hub tab-${tab}`}>
       <Header />
       <div className="hub-body">
-        {tab === 'home' && <NextMatch />}
+        {tab === 'home' && (
+          <>
+            <NextMatch />
+            <WeekPanel />
+            <EventCardView />
+          </>
+        )}
         {tab === 'season' && <SeasonTab />}
         {tab === 'train' && <TrainTab />}
       </div>

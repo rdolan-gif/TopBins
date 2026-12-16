@@ -42,6 +42,7 @@ const games = await page.evaluate(() => {
     useCareer.getState().recordMatch([2, 1], 7.6, { goals: 1, assists: 0, onTarget: 2, passes: 2, rating: 7.6 });
     n++;
   }
+  useCareer.setState({ week: { ...useCareer.getState().week, card: null } }); // no event cards in the way
   return n;
 });
 console.log('pub games played:', games);
