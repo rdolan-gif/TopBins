@@ -3,6 +3,7 @@ import { audio } from '../game/audio';
 import { pubTown } from '../sim/places';
 import { useCareer } from '../game/career';
 import { DrillList, EventCardView, WeekPanel } from './Week';
+import { ShopTab } from './Shop';
 import { useGame, HubTab, Mode } from '../game/store';
 import { MAX_TIER, PUB_TIER } from '../sim/clubs';
 import { clubDef, makeClub } from '../sim/match';
@@ -61,6 +62,7 @@ const ICONS = {
   season: 'M4 5 H20 M4 10 H20 M4 15 H20 M4 20 H14',
   train: 'M6 8 V16 M18 8 V16 M3 10 V14 M21 10 V14 M6 12 H18',
   locker: 'M8 3 L4 6 L6 10 L8 9 V21 H16 V9 L18 10 L20 6 L16 3 Q12 6 8 3 Z',
+  shop: 'M4 8 H20 L18 20 H6 Z M9 8 V6 A3 3 0 0 1 15 6 V8',
 };
 
 function TabBar({ tab }: { tab: HubTab }) {
@@ -69,6 +71,7 @@ function TabBar({ tab }: { tab: HubTab }) {
     { id: 'home', label: 'Home' },
     { id: 'season', label: 'Season' },
     { id: 'train', label: 'Train' },
+    { id: 'shop', label: 'Shop' },
     { id: 'locker', label: 'Locker' },
   ];
   return (
@@ -310,6 +313,7 @@ export function Hub() {
         )}
         {tab === 'season' && <SeasonTab />}
         {tab === 'train' && <TrainTab />}
+        {tab === 'shop' && <ShopTab />}
       </div>
       <TabBar tab={tab} />
     </div>

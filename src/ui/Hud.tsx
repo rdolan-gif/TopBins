@@ -11,6 +11,8 @@ import { arrowLength } from '../scene/Actors';
 import { LiveScore, Screens } from './Screens';
 import { Coach, SweetMarker } from './Coach';
 import { drillById } from '../sim/week';
+import { isMove } from '../sim/passage';
+import { useCareer } from '../game/career';
 import { LEAGUE_NAMES } from '../sim/season';
 
 const YAW_PER_PX = 0.085 * DEG;
@@ -687,9 +689,19 @@ function Summary() {
       </div>
     );
   }
+  // The dog: once a match, a missed set piece can be taken again.
+  const st = useGame.getState();
+  const m = st.match;
+  const dogRetry =
+    inMatch && m && !m.dogUsed && !goal && phase === 'summary' && !isMove(m.plan.moments[m.idx].start) && !m.plan.moments[m.idx].mate && useCareer.getState().owned.pets.includes('dog');
   if (inMatch)
     return (
       <div className="summary">
+        {dogRetry && (
+          <button className="btn alt" onClick={() => useGame.getState().dogRetry()}>
+            🐶 Retry
+          </button>
+        )}
         {useGame.getState().record && phase !== 'replay' && (
           <button className="btn ghost" onClick={() => useGame.getState().startReplay()}>
             ⟲ Replay

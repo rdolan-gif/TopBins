@@ -41,6 +41,7 @@ export function WeekPanel() {
       <Meter label="Energy" value={c.energy} word={energyWord(c.energy)} tone={energyTone(c.energy)} />
       <Meter label="Morale" value={c.morale} tone={c.morale >= 50 ? 'good' : 'ok'} />
       <Meter label="Fame" value={c.fame} tone="fame" />
+      {c.season.tier > 0 && <Meter label="Trust" value={c.trust} tone={c.trust >= 45 ? 'good' : c.trust >= 30 ? 'ok' : 'bad'} />}
       <div className="wp-sessions">
         <span className="wp-k">Sessions before the match</span>
         <span className="wp-dots">
@@ -58,6 +59,7 @@ export function WeekPanel() {
         </button>
       </div>
       {left <= 0 && <div className="wp-note">That's your week. Matchday next.</div>}
+      {c.season.tier > 0 && c.trust < 35 && <div className="wp-note warn">The gaffer’s losing faith. Under 30 trust and there’s no new deal when your contract’s up.</div>}
       {c.energy < 35 && left > 0 && <div className="wp-note warn">You're running on empty: tired legs shrink your sweet spot. Have a rest.</div>}
     </div>
   );

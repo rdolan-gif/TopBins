@@ -22,7 +22,7 @@ import { TEAM_KITS, TeamKit } from './look';
  * 'live': open play running in the match engine (live.play) until your next decision. */
 export type Phase = 'aim' | 'power' | 'contact' | 'live' | 'runup' | 'cross' | 'flight' | 'result' | 'celebrate' | 'replay' | 'summary';
 export type Screen = 'title' | 'pubs' | 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime' | 'seasonEnd' | 'drillEnd' | 'window' | 'careerEnd' | 'legacy' | 'hall';
-export type HubTab = 'home' | 'season' | 'train';
+export type HubTab = 'home' | 'season' | 'train' | 'shop';
 
 export interface Kits {
   mine: TeamKit;
@@ -36,6 +36,7 @@ export interface MatchState {
   outcomes: Outcome[];
   shownMinute: number; // how far the ticker has run
   gains: Partial<Stats> | null; // stat gains from this match, once it's recorded
+  dogUsed?: boolean; // the dog's retry, once a match
 }
 export type Mode = MomentType | 'mixed';
 
@@ -144,6 +145,8 @@ interface GameState {
   finishSummer: (choice: Offer | null) => void;
   /** The end of the career, its card, and what it leaves behind. */
   retire: (reason: EndReason) => void;
+  /** Your dog's perk: once a match, take a missed set piece again. */
+  dogRetry: () => void;
   openCareerEnd: () => void;
   openLegacy: () => void;
   openHall: () => void;
@@ -630,6 +633,13 @@ export const useGame = create<GameState>((set, get) => {
     retire: (reason) => {
       useCareer.getState().retire(reason);
       set({ screen: 'careerEnd', match: null });
+    },
+    dogRetry: () => {
+      const s = get();
+      if (!s.match || s.match.dogUsed) return;
+      // Forget how that one went, and take it again.
+      set({ match: { ...s.match, outcomes: s.match.outcomes.slice(0, s.match.idx), dogUsed: true } });
+      get().playMoment();
     },
     openCareerEnd: () => set({ screen: 'careerEnd', match: null }),
     openLegacy: () => set({ screen: 'legacy', match: null }),

@@ -200,6 +200,21 @@ The clock runs between your moments with a ticker of goals. You get a **match ra
 
 ---
 
+
+### Built so far: the shop (hub Shop tab)
+
+Bought outright (houses and cars trade in the old one at half price; pets are rehomed for half), with a weekly cost taken from your wages.
+
+| | Options | What it does for you |
+|---|---|---|
+| **House** (one) | Mum's spare room (free) → flat-share (£60/wk) → semi (£15k) → gated mansion (£250k) → island villa (£2m) | Energy back each week (flat-share −5, semi +5, mansion +10, villa +15) and from a rest (mansion and villa +10). The villa's helicopter commute costs a session a week. |
+| **Car** (one) | The bus → used hatchback (£3k) → sensible estate (£12k) → blacked-out SUV (£45k) → gold-wrapped supercar (£280k) | Hatchback +3 energy a week; estate builds **manager trust**; SUV and supercar build fame every week but cost trust. |
+| **Pets** (any) | Dog (£600), cat (£300), parrot (£900), tortoise (£150) | Dog: once a match, retry a missed set piece. Cat: morale back after a defeat. Parrot: +fame a week. Tortoise: 40% gentler decline after 30. |
+
+**Manager trust** (0–100, shown on the week panel once you're a pro): good games (7.5+) earn it, poor ones (under 5.5) and flash cars cost it, and some cards move it. **Under 30 and there's no new deal** when your contract is up. (It will also decide selection once that exists.) Results move morale too: +2 for a win, −3 for a defeat (+1 with a cat).
+
+**Lifestyle cards** only come up once you own the thing: parking the supercar in the gaffer's space, the parrot swearing on Instagram Live, the dog eating your boots, a party at the mansion, the flatmate's band (Offside Trap), mum turning your lucky socks pink.
+
 ## 7. Roguelike meta
 
 - **One run = one career.** Permadeath; autosave only (no save-scumming).

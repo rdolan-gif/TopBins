@@ -49,6 +49,7 @@ export interface SummerInput {
   yearsLeft: number; // on your contract after this summer (0: it's up)
   extraBids?: number; // a proper agent finds one more
   noFallback?: boolean; // late in a career nobody takes a punt
+  trust?: number; // the manager's faith in you: no new deal without some
 }
 
 export interface Summer {
@@ -98,7 +99,7 @@ export function summerWindow(p: SummerInput): Summer {
   let renewal: Offer | null = null;
   let released = false;
   if (p.yearsLeft <= 0) {
-    released = p.avgRating < 5.8 && score < 0.3;
+    released = (p.avgRating < 5.8 && score < 0.3) || (p.trust ?? 60) < 30;
     if (!released) {
       const o = offerFrom(p.world, p.club, score, 2 + Math.floor(r() * 3));
       renewal = { ...o, wage: Math.round((o.wage * 1.1) / 10) * 10 };

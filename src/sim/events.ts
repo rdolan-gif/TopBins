@@ -9,6 +9,7 @@ export interface Effects {
   energy?: number;
   fame?: number;
   morale?: number;
+  trust?: number;
   stats?: Partial<Stats>;
 }
 
@@ -25,6 +26,7 @@ export interface EventCard {
   title: string;
   text: string;
   where: 'pub' | 'pro' | 'any';
+  needs?: string; // only if you own this (a house, car or pet id)
   choices: Choice[];
 }
 
@@ -191,16 +193,83 @@ export const CARDS: EventCard[] = [
       { label: 'Can’t this week', effects: {}, text: 'Maybe next time.' },
     ],
   },
+  // Lifestyle: only once you own the thing.
+  {
+    id: 'parking',
+    title: 'The gaffer\u2019s space',
+    text: 'You parked the gold supercar in the manager\u2019s space. He\u2019s standing next to it. He\u2019s not saying anything.',
+    where: 'pro',
+    needs: 'supercar',
+    choices: [
+      { label: 'Move it, sharpish', effects: { trust: 3, morale: -2 }, text: 'You reverse into a wheelie bin. But he nods.' },
+      { label: 'Leave it. It\u2019s a vibe', effects: { fame: 5, trust: -10 }, text: 'A fan\u2019s photo of it goes everywhere. The gaffer has gone very quiet.' },
+    ],
+  },
+  {
+    id: 'parrot-live',
+    title: 'Parrot on Instagram Live',
+    text: 'You went live from the kitchen. The parrot said a word. A bad one. 80,000 people heard it.',
+    where: 'any',
+    needs: 'parrot',
+    choices: [
+      { label: 'Post an apology', effects: { fame: -1, morale: -2 }, text: 'Your apology video has the parrot saying it again in the background.' },
+      { label: 'Lean into it', effects: { fame: 7, trust: -4 }, text: 'Parrot merch is now available. The club press officer is in tears.' },
+    ],
+  },
+  {
+    id: 'dog-boots',
+    title: 'The dog ate your boots',
+    text: 'Both of them. The left one\u2019s mostly gone. He looks very pleased with himself.',
+    where: 'any',
+    needs: 'dog',
+    choices: [
+      { label: 'New pair', effects: { money: -150 }, text: 'Shiny new boots. The dog has his eye on them already.' },
+      { label: 'Play in the chewed ones', effects: { morale: -4, fame: 2 }, text: 'The commentators notice. "Is that... teeth marks?"' },
+    ],
+  },
+  {
+    id: 'house-party',
+    title: 'Party at yours?',
+    text: 'The lads have seen the hot tub on your story. They want a party at the mansion. Tonight.',
+    where: 'pro',
+    needs: 'mansion',
+    choices: [
+      { label: 'Host it', effects: { morale: 12, energy: -20, trust: -3 }, text: 'Legendary. Someone is still in the hot tub on Monday.' },
+      { label: 'Not tonight, lads', effects: { morale: -3, energy: 5 }, text: 'You hear the group chat go quiet.' },
+    ],
+  },
+  {
+    id: 'flatmate-band',
+    title: 'Band practice',
+    text: 'Your flatmate\u2019s band rehearses in the living room on Thursdays. They\u2019re called Offside Trap. They are not good.',
+    where: 'any',
+    needs: 'flatshare',
+    choices: [
+      { label: 'Buy earplugs', effects: { money: -15, energy: 5 }, text: 'Bliss. You can still feel the bass in your teeth.' },
+      { label: 'Join on tambourine', effects: { morale: 8, energy: -10 }, text: 'You\u2019re in the band now. Your first gig is a Wetherspoons.' },
+    ],
+  },
+  {
+    id: 'mums-washing',
+    title: 'Mum\u2019s done your washing',
+    text: 'She\u2019s washed your lucky socks. And ironed them. And they\u2019re now pink.',
+    where: 'any',
+    needs: 'mums',
+    choices: [
+      { label: 'Wear them anyway', effects: { morale: 5, fame: 1 }, text: 'Pink socks are now a thing at your club.' },
+      { label: 'It\u2019s time to move out', effects: { morale: -2 }, text: 'You start looking at flats. Mum pretends not to be upset.' },
+    ],
+  },
 ];
 
 export const cardById = (id: string) => CARDS.find((c) => c.id === id) ?? null;
 
 /** After a match: about half the time something happens. Never one you've seen in the last few
  * weeks, and only ones that fit where you are. */
-export function drawCard(seed: number, pro: boolean, recent: string[]): string | null {
+export function drawCard(seed: number, pro: boolean, recent: string[], owns: string[] = []): string | null {
   const r = rng(seed * 61 + 5);
   if (r() > 0.55) return null;
-  const pool = CARDS.filter((c) => (c.where === 'any' || (c.where === 'pro') === pro) && !recent.includes(c.id));
+  const pool = CARDS.filter((c) => (c.where === 'any' || (c.where === 'pro') === pro) && !recent.includes(c.id) && (!c.needs || owns.includes(c.needs)));
   if (!pool.length) return null;
   return pool[Math.floor(r() * pool.length)].id;
 }
@@ -219,6 +288,7 @@ export function effectTags(e: Effects): string[] {
   if (e.energy) out.push(`${sign(e.energy)}${Math.abs(e.energy)} energy`);
   if (e.morale) out.push(`${sign(e.morale)}${Math.abs(e.morale)} morale`);
   if (e.fame) out.push(`${sign(e.fame)}${Math.abs(e.fame)} fame`);
+  if (e.trust) out.push(`${sign(e.trust)}${Math.abs(e.trust)} manager trust`);
   for (const [k, v] of Object.entries(e.stats ?? {})) if (v) out.push(`${sign(v)}${Math.abs(v)} ${k}`);
   return out;
 }
