@@ -145,7 +145,7 @@ export function Director() {
     if ((s.phase === 'flight' || s.phase === 'cross') && !live.revealed && live.t >= rec.result.revealT) {
       live.revealed = true;
       const tier = rec.result.tier;
-      if (!rec.result.isGoal) {
+      if (!rec.result.isGoal && !rec.result.received) {
         audio.groan(tier === 'post' || tier === 'saved' ? 0.9 : 0.4);
         live.excite = tier === 'post' ? 0.6 : 0.35;
       }
@@ -156,7 +156,10 @@ export function Director() {
       live.endWait += dt;
       const cur = useGame.getState();
       const scored = rec.result.isGoal;
-      if (cur.phase === 'result' && live.endWait > (scored ? 0.5 : 0.9)) {
+      if (cur.phase === 'result' && rec.result.received) {
+        // A pass found its man: straight on to the next touch.
+        if (live.endWait > 0.25) cur.nextStep();
+      } else if (cur.phase === 'result' && live.endWait > (scored ? 0.5 : 0.9)) {
         // Your own goal: celebrate first. A teammate's goal from your assist: straight to the replay.
         if (scored && !rec.result.assist) cur.celebrate();
         else if (scored) cur.startReplay();
@@ -176,7 +179,7 @@ export function Director() {
 // Camera
 
 /** Aim camera: behind the ball, pitched down so the goal sits in the upper third and the ball near the bottom. */
-export function aimCamera(B: { x: number; z: number }, g: { x: number; z: number }, distance: number, aspect: number, pos: THREE.Vector3, look: THREE.Vector3, height = 2.45, back = 5.2) {
+export function aimCamera(B: { x: number; z: number }, g: { x: number; z: number }, distance: number, aspect: number, pos: THREE.Vector3, look: THREE.Vector3, height = 2.45, back = 5.2, maxFov = 62) {
   // Offset slightly toward the taker's side (left of the ball) so he's in shot.
   const side = -0.7;
   pos.set(B.x - g.x * back - g.z * side, height, B.z - g.z * back + g.x * side);
@@ -187,7 +190,7 @@ export function aimCamera(B: { x: number; z: number }, g: { x: number; z: number
   const D = distance + back;
   const hfov = Math.max(26 * THREE.MathUtils.DEG2RAD, 2 * Math.atan(7.5 / D));
   const vfov = 2 * Math.atan(Math.tan(hfov / 2) / Math.max(aspect, 0.3));
-  return THREE.MathUtils.clamp(vfov * THREE.MathUtils.RAD2DEG, 34, 62);
+  return THREE.MathUtils.clamp(vfov * THREE.MathUtils.RAD2DEG, 34, maxFov);
 }
 
 export function CameraRig() {
@@ -205,9 +208,30 @@ export function CameraRig() {
     const s = useGame.getState();
     const B = s.setup.view.from;
     const g = s.setup.view.dir;
-    const dist = Math.max(8, Math.hypot(B.x, B.z));
+    // Passes in a move: a wider, higher view that takes in the runs.
+    const wide = s.setup.receive === 'control';
+    const dist = wide ? 10 : Math.max(8, Math.hypot(B.x, B.z));
     const aspect = size.width / size.height;
-    const baseFov = aimCamera(B, g, dist, aspect, tmpPos, tmpLook, s.setup.view.height, s.setup.view.back);
+    const baseFov = aimCamera(B, g, dist, aspect, tmpPos, tmpLook, s.setup.view.height, s.setup.view.back, wide ? 76 : 62);
+    if (wide) {
+      // High and behind, looking at the middle of the runs so every option is on screen.
+      let cx = B.x;
+      let cz = B.z;
+      let n = 1;
+      for (const m of s.setup.movers)
+        if (m.role === 'mate') {
+          cx += (m.from.x + m.to.x) / 2;
+          cz += (m.from.z + m.to.z) / 2;
+          n++;
+        }
+      cx /= n;
+      cz /= n;
+      const dx = cx - B.x;
+      const dz = cz - B.z;
+      const dl = Math.max(1, Math.hypot(dx, dz));
+      tmpPos.set(B.x - (dx / dl) * 9, 13, B.z - (dz / dl) * 9);
+      tmpLook.set(cx * 0.8 + B.x * 0.2, 0, cz * 0.8 + B.z * 0.2);
+    }
     aimLook.copy(tmpLook);
     let fov = baseFov;
     let follow = 6; // smoothing rate

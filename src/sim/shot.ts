@@ -108,7 +108,7 @@ export interface ShotSetup {
   aimElev: number;
   view: { from: V3; dir: V3; height?: number; back?: number }; // camera anchor
   cross?: CrossSetup;
-  receive?: 'header' | 'feet'; // teammates finish (corner / through ball)
+  receive?: 'header' | 'feet' | 'control'; // teammates finish (corner / through ball) or control it (passage pass)
 }
 
 export function generateSetup(seed: number, difficulty = 0): ShotSetup {
@@ -297,7 +297,7 @@ export interface ShotEvent {
   strength: number;
 }
 
-export type Tier = 'miss' | 'saved' | 'post' | 'goal' | 'topbins' | 'screamer' | 'assist';
+export type Tier = 'miss' | 'saved' | 'post' | 'goal' | 'topbins' | 'screamer' | 'assist' | 'pass';
 
 export interface ShotResult {
   tier: Tier;
@@ -319,6 +319,7 @@ export interface ShotResult {
   contactT: number; // header/volley/teammate contact time (-1 if none)
   contactBy: number; // mover index who made contact (-1: none)
   quality: number; // 0..1 contact/delivery quality
+  received: { x: number; z: number } | null; // passage pass: where your teammate took it
 }
 
 export interface ShotRecord {
@@ -510,7 +511,7 @@ function attackTheBall(setup: ShotSetup, ball0: BallState): Mover[] {
   return movers;
 }
 
-const POINTS: Record<Tier, number> = { miss: 0, saved: 10, post: 25, goal: 100, topbins: 250, screamer: 500, assist: 150 };
+const POINTS: Record<Tier, number> = { miss: 0, saved: 10, post: 25, goal: 100, topbins: 250, screamer: 500, assist: 150, pass: 20 };
 
 /** Launch angle (no drag) that reaches height yt at horizontal distance d with speed s. */
 function solveElev(d: number, y0: number, yt: number, s: number) {
@@ -622,6 +623,7 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
   let topSpeed = L.speed;
   let contactT = -1;
   let contactBy = -1;
+  let received: { x: number; z: number } | null = null;
   let quality = timingMode ? 0 : L.perfect ? 1 : 1 - L.spray;
   let cleared = false;
   let clearT = -1;
@@ -755,7 +757,20 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
         if (m.role !== 'mate') continue;
         const p = moverAt(m, t, elapsed);
         const dh = Math.hypot(b.p.x - p.x, b.p.z - p.z);
-        if (setup.receive === 'header' && dh < 0.6 && b.p.y > 1.2 && b.p.y < 2.6) finishMate(i, 'header');
+        if (setup.receive === 'control' && dh < 1.0 && b.p.y < 1.1 && len(b.v) < 17) {
+          // Passage pass: he takes it down and play goes on from here.
+          const sp = len(b.v);
+          quality = clamp(1 - Math.abs(sp - 10) / 9, 0.2, 1);
+          contactT = t;
+          contactBy = i;
+          received = { x: p.x, z: p.z };
+          b.v = scale(norm(v3(b.v.x, 0, b.v.z)), 1.2);
+          b.p.y = Math.min(b.p.y, BALL_R + 0.01);
+          b.w = v3();
+          knuckle = null;
+          ev(t, 'contact', b.p, 4);
+          endT = Math.min(endT, t + 0.45);
+        } else if (setup.receive === 'header' && dh < 0.6 && b.p.y > 1.2 && b.p.y < 2.6) finishMate(i, 'header');
         else if (setup.receive === 'feet' && dh < 0.9 && b.p.y < 0.8 && len(b.v) < 24) finishMate(i, 'feet');
       }
     }
@@ -872,6 +887,9 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
     tier = 'miss';
     label = 'CLOSED DOWN';
     note = 'Get your shot away quicker';
+  } else if (received) {
+    tier = 'pass';
+    label = quality > 0.8 ? 'PERFECT PASS' : quality > 0.5 ? 'FOUND HIM' : 'HE TAKES IT';
   } else if (assistMoment && contactT < 0 && !isGoal) {
     tier = 'miss';
     label = cleared ? (setup.receive === 'header' ? 'CLEARED' : 'INTERCEPTED') : setup.receive === 'header' ? 'NOBODY THERE' : 'MISPLACED';
@@ -916,7 +934,9 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
   }
   const ends = t;
   const decisive = contactT >= 0 ? contactT : 0;
-  const revealT = isGoal
+  const revealT = received
+    ? contactT + 0.2
+    : isGoal
     ? (goalT as number) + 0.3
     : tackled
       ? 0.45
@@ -963,6 +983,7 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
     contactT,
     contactBy,
     quality,
+    received,
   };
 
   return {

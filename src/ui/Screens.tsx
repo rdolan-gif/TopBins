@@ -4,7 +4,7 @@ import type { TeamKit } from '../game/look';
 import { CelebrationChoice, useProfile } from '../game/profile';
 import { useGame } from '../game/store';
 import { completed, MatchPlan, matchRating, Outcome, scoreAt } from '../sim/match';
-import { MOMENT_NAMES } from '../sim/moments';
+import { isMove, START_NAMES } from '../sim/passage';
 import { CELEBRATIONS } from '../scene/Celebration';
 import { Crest } from './Crest';
 
@@ -131,7 +131,7 @@ function Prematch() {
         <Fixture />
         <div className="objective">
           <div className="obj-big">
-            {match.plan.moments.length} moments
+            {match.plan.moments.length} attacks
           </div>
           <div className="obj-rows">
             <span className="win">
@@ -143,8 +143,7 @@ function Prematch() {
           </div>
         </div>
         <p className="blurb">
-          {match.plan.opp.name} will score {match.plan.oppGoals.length === 1 ? 'once' : `${match.plan.oppGoals.length} times`}. Every moment you finish is a goal for us
-          {match.plan.moments.some((m) => m.mate) ? ', and some you play as a teammate' : ''}.
+          {match.plan.opp.name} will score {match.plan.oppGoals.length === 1 ? 'once' : `${match.plan.oppGoals.length} times`}. Every attack you finish is a goal for us. You control the whole move: swipe passes between teammates, then shoot. You're the one with the ★.
         </p>
         <h3>League level</h3>
         <div className="opt-row">
@@ -199,7 +198,7 @@ export function Pips({ plan, outcomes, idx }: { plan: MatchPlan; outcomes: Outco
         const cls = o ? (completed(o) ? 'ok' : 'x') : i === idx ? 'now' : '';
         return (
           <span key={i} className={`pip ${cls} ${i + 1 === plan.toWin ? 'target' : ''}`} title={m.mate ? m.mate.name : 'You'}>
-            {o ? (completed(o) ? '✓' : '✕') : m.mate ? m.mate.number : '★'}
+            {o ? (completed(o) ? '✓' : '✕') : m.mate ? m.mate.number : '•'}
           </span>
         );
       })}
@@ -283,8 +282,8 @@ function Interlude() {
           <div className={`next-moment ${arrived ? 'ready' : ''}`}>
             <div className="nm-min">{next.minute}'</div>
             <div className="nm-text">
-              <div className="nm-k">{next.mate ? `Play as #${next.mate.number} ${next.mate.name}` : 'Your moment'}</div>
-              <div className="nm-type">{MOMENT_NAMES[next.type]}</div>
+              <div className="nm-k">{next.mate ? `Taken by #${next.mate.number} ${next.mate.name}` : isMove(next.start) ? 'Attack · pass and shoot' : 'Your set piece'}</div>
+              <div className="nm-type">{START_NAMES[next.start]}</div>
             </div>
             <button className="btn go" disabled={!arrived} onClick={() => (audio.unlock(), st.playMoment())}>
               Play ▸

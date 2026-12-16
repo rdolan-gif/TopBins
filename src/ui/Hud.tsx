@@ -96,7 +96,9 @@ function GestureLayer() {
   const hint =
     controls === 'swipe'
       ? type === 'pass'
-        ? 'Swipe a pass into his run'
+        ? useGame.getState().setup.receive === 'control'
+          ? 'Swipe a pass to a teammate'
+          : 'Swipe a pass into his run'
         : 'Swipe to shoot'
       : controls === 'timing'
         ? type === 'header'
@@ -338,7 +340,7 @@ function subtitle(s: ShotSetup) {
     case 'volley':
       return 'Cut-back incoming';
     case 'pass':
-      return 'Play your teammate in';
+      return s.receive === 'control' ? 'Pick a pass, quick' : 'Play your teammate in';
   }
 }
 
@@ -400,7 +402,8 @@ function TopBar() {
   const shots = useGame((s) => s.shots);
   const league = useGame((s) => s.league);
   const inMatch = useGame((s) => !!s.match);
-  const mate = useGame((s) => s.mate);
+  const hero = useGame((s) => s.cast?.hero);
+  const mate = hero && !hero.you ? hero : null;
   const [muted, setMuted] = useState(false);
   return (
     <div className="topbar">
@@ -414,7 +417,7 @@ function TopBar() {
         <div className="dist">{setup.type === 'corner' || setup.type === 'pass' || inMatch ? '' : `${setup.distance.toFixed(0)}m`}</div>
         {mate && (
           <div className="playing-as">
-            Playing as #{mate.number} {mate.name}
+            On the ball: #{mate.number} {mate.name}
           </div>
         )}
         <div className="sub">

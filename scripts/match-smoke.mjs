@@ -28,41 +28,59 @@ while (true) {
   await page.waitForTimeout(1200);
   const score = process.env.MISS ? false : i !== 1; // miss the second moment only
   await page.screenshot({ path: `${out}/match-2b-play-${i}.png` });
-  await page.evaluate((score) => {
-    const { useGame, simulateShot } = window.__topbins;
-    const s = useGame.getState();
-    const st = s.setup;
-    const D = Math.PI / 180;
-    for (let yaw = -14; yaw <= 14; yaw += 1)
-      for (let el = -10; el <= 28; el += 1.5) {
-        const inp = { yaw: yaw * D, elev: el * D, contact: s.contact, power: st.sweet.center, elapsed: 0.5 };
-        if (st.controls === 'timing') inp.timing = st.cross.idealT;
-        const r = simulateShot(st, inp);
-        if ((r.result.isGoal || r.result.assist) === score) {
-          useGame.setState({ yaw: inp.yaw, elev: inp.elev });
-          return;
+  for (let step = 0; step < 6; step++) {
+    await page.evaluate((score) => {
+      const { useGame, simulateShot } = window.__topbins;
+      const s = useGame.getState();
+      const st = s.setup;
+      const D = Math.PI / 180;
+      const Y = st.receive === 'control' ? 70 : 14;
+      for (let yaw = -Y; yaw <= Y; yaw += 1)
+        for (let el = -10; el <= 28; el += 1.5) {
+          if (st.receive === 'control' && el > 6) continue;
+          const inp = { yaw: yaw * D, elev: el * D, contact: s.contact, power: st.sweet.center, elapsed: 0.5 };
+          if (st.controls === 'timing') inp.timing = st.cross.idealT;
+          const r = simulateShot(st, inp);
+          if ((st.receive === 'control' ? !!r.result.received : r.result.isGoal || r.result.assist) === (st.receive === 'control' ? true : score)) {
+            useGame.setState({ yaw: inp.yaw, elev: inp.elev });
+            return;
+          }
         }
-      }
-  }, score);
-  const ctrl = await page.evaluate(() => window.__topbins.useGame.getState().setup.controls);
-  if (ctrl === 'timing') {
-    await page.evaluate(() => window.__topbins.useGame.getState().startPower());
-    await page.waitForFunction(() => {
-      const { useGame, live } = window.__topbins;
-      const s = useGame.getState();
-      if (live.t >= s.setup.cross.idealT - 0.004) {
-        s.tapTiming();
-        return true;
-      }
-      return false;
-    }, null, { polling: 'raf', timeout: 15000 });
-  } else {
-    await page.evaluate(() => {
-      const { useGame } = window.__topbins;
-      const s = useGame.getState();
-      s.startPower();
-      useGame.getState().lockPower(s.setup.sweet.center);
-    });
+    }, score);
+    const ctrl = await page.evaluate(() => window.__topbins.useGame.getState().setup.controls);
+    if (ctrl === 'timing') {
+      await page.evaluate(() => window.__topbins.useGame.getState().startPower());
+      await page.waitForFunction(() => {
+        const { useGame, live } = window.__topbins;
+        const s = useGame.getState();
+        if (live.t >= s.setup.cross.idealT - 0.004) {
+          s.tapTiming();
+          return true;
+        }
+        return false;
+      }, null, { polling: 'raf', timeout: 15000 });
+    } else {
+      await page.evaluate(() => {
+        const { useGame } = window.__topbins;
+        const s = useGame.getState();
+        s.startPower();
+        useGame.getState().lockPower(s.setup.sweet.center);
+      });
+    }
+    const v = await (
+      await page.waitForFunction(
+        (step) => {
+          const s = window.__topbins.useGame.getState();
+          if (s.phase === 'celebrate' || s.phase === 'summary' || s.phase === 'replay') return 'end';
+          if (s.phase === 'result' && s.record && !s.record.result.received) return 'end';
+          return s.phase === 'aim' && s.record === null && s.passage && s.passage.done > step ? 'step' : false;
+        },
+        step,
+        { timeout: 30000, polling: 100 },
+      )
+    ).jsonValue();
+    if (v === 'end') break;
+    await page.waitForTimeout(600);
   }
   // Wait for a celebration if there is one, then the summary.
   const cel = await page.waitForFunction(() => window.__topbins.useGame.getState().phase === 'celebrate', null, { timeout: 9000 }).then(() => true).catch(() => false);

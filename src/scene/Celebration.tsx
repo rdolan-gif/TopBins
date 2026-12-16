@@ -140,7 +140,7 @@ export function Celebration() {
     live.celebT += Math.min(dt, 1 / 20);
     if (live.celebT < 0.02) {
       const ids = ['slide', 'aeroplane', 'badge', 'shush'] as CelebrationId[];
-      celebState.id = choice === 'random' || s.mate ? ids[Math.floor(Math.random() * ids.length)] : choice;
+      celebState.id = choice === 'random' || (s.cast && !s.cast.hero.you) ? ids[Math.floor(Math.random() * ids.length)] : choice;
     }
     const { from, to, side } = celebrationPath();
     celebState.side = side;

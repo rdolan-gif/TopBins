@@ -57,7 +57,7 @@ export function generateMoment(type: MomentType, seed: number, level = 0): ShotS
 
 // ---------------------------------------------------------------------------
 
-const keeperFor = (L: number, x0 = 0, extra: Partial<KeeperSetup> = {}): KeeperSetup => ({
+export const keeperFor = (L: number, x0 = 0, extra: Partial<KeeperSetup> = {}): KeeperSetup => ({
   x0,
   z: KEEPER_Z,
   react: 0.3 - 0.07 * L,
@@ -66,10 +66,10 @@ const keeperFor = (L: number, x0 = 0, extra: Partial<KeeperSetup> = {}): KeeperS
   ...extra,
 });
 
-const flat = (p: V3) => v3(p.x, 0, p.z);
-const ballAt = (x: number, z: number) => v3(x, BALL_R, z);
+export const flat = (p: V3) => v3(p.x, 0, p.z);
+export const ballAt = (x: number, z: number) => v3(x, BALL_R, z);
 
-function base(type: MomentType, seed: number, L: number, ball: V3, toGoal: V3): ShotSetup {
+export function base(type: MomentType, seed: number, L: number, ball: V3, toGoal: V3): ShotSetup {
   const d = Math.hypot(ball.x, ball.z);
   return {
     type,
@@ -119,8 +119,12 @@ function penalty(seed: number, L: number): ShotSetup {
 function edge(seed: number, L: number): ShotSetup {
   const r = rng(seed);
   const p = spot(r, 18.5, 23, 28, true);
-  const ball = ballAt(p.x, p.z);
-  const toGoal = norm(v3(-p.x, 0, -p.z));
+  return edgeAt(seed, L, ballAt(p.x, p.z), r);
+}
+
+/** Shot with defenders closing in, from wherever the ball is (also ends a passage of play). */
+export function edgeAt(seed: number, L: number, ball: V3, r = rng(seed)): ShotSetup {
+  const toGoal = norm(v3(-ball.x, 0, -ball.z));
   const s = base('edge', seed, L, ball, toGoal);
   s.title = 'EDGE OF THE BOX';
   const n = L > 0.5 ? 3 : 2;
@@ -150,8 +154,12 @@ function edge(seed: number, L: number): ShotSetup {
 function oneOnOne(seed: number, L: number): ShotSetup {
   const r = rng(seed);
   const p = spot(r, 13, 19, 25, false);
-  const ball = ballAt(p.x, p.z);
-  const toGoal = norm(v3(-p.x, 0, -p.z));
+  return oneOnOneAt(seed, L, ballAt(p.x, p.z), r);
+}
+
+/** Through on goal from wherever the ball is. */
+export function oneOnOneAt(seed: number, L: number, ball: V3, r = rng(seed)): ShotSetup {
+  const toGoal = norm(v3(-ball.x, 0, -ball.z));
   const s = base('oneOnOne', seed, L, ball, toGoal);
   s.title = 'ONE-ON-ONE';
   s.keeper = keeperFor(L, 0, { react: 0.24 - 0.06 * L, reach: 1.05 + 0.07 * L, readNoise: 0.32 - 0.12 * L, spread: 1.25 });

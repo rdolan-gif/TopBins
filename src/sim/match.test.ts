@@ -5,12 +5,14 @@ import { completed, generateClub, kitsClash, matchRating, Outcome, planMatch, sc
 const outcomesFor = (p: ReturnType<typeof planMatch>, done: number): Outcome[] =>
   p.moments.map((m, i) => ({
     minute: m.minute,
-    type: m.type,
+    type: 'edge',
     tier: i < done ? 'goal' : 'miss',
     label: i < done ? 'GOAL!' : 'WIDE',
-    goal: i < done,
+    team: i < done,
+    goal: i < done && !m.mate,
     assist: false,
     mate: m.mate?.name ?? null,
+    passes: 1,
   }));
 
 describe('clubs', () => {
@@ -47,7 +49,7 @@ describe('clubs', () => {
 describe('matchday', () => {
   const you = generateClub(42, 3);
 
-  it('plans 2-4 moments in order, at most one penalty, up to half for teammates', () => {
+  it('plans 2-4 moments in order, at most one penalty, teammates only take set pieces', () => {
     const counts = new Set<number>();
     let mates = 0;
     for (let s = 1; s <= 300; s++) {
@@ -56,14 +58,15 @@ describe('matchday', () => {
       expect(p.moments.length).toBeGreaterThanOrEqual(2);
       expect(p.moments.length).toBeLessThanOrEqual(4);
       p.moments.forEach((m, i) => i && expect(m.minute).toBeGreaterThan(p.moments[i - 1].minute));
-      expect(p.moments.filter((m) => m.type === 'penalty').length).toBeLessThanOrEqual(1);
+      expect(p.moments.filter((m) => m.start === 'penalty').length).toBeLessThanOrEqual(1);
+      p.moments.forEach((m) => m.mate && expect(['freekick', 'corner', 'penalty']).toContain(m.start));
       const m = p.moments.filter((x) => x.mate).length;
       expect(m).toBeLessThanOrEqual(Math.floor(p.moments.length / 2));
       mates += m;
       expect(planMatch(s, you)).toEqual(p);
     }
     expect(counts.size).toBeGreaterThan(1);
-    expect(mates).toBeGreaterThan(50);
+    expect(mates).toBeGreaterThan(20);
   });
 
   it('the target decides the result: e.g. 3/4 wins, 2/4 draws', () => {

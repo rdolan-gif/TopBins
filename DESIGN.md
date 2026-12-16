@@ -20,7 +20,7 @@ Genre inspirations: mobile football career and set-piece games, with management-
 
 ```
 Calendar day → spend energy (train / rest / social / media / events)
-            → MATCH DAY → play 2–4 moments against a target → match result and rating
+            → MATCH DAY → play 2–4 attacks against a target → match result and rating
             → rewards (XP, money, fame, form) → transfer, contract and event cards
             → next day ... season end → awards, contract talks, ageing
             → retirement or career-ending event → career card → meta unlocks → new run
@@ -45,7 +45,7 @@ A full season is meant to be deep: it takes several sessions, with energy as the
 | **Cutback / volley** | The ball arrives across you: timing window on first-time contact. |
 | **Counter-attack pass** | Choose and weight a pass into a teammate's run (assist chance). |
 
-Each match gives you 2–4 moments (see *Matchday* below). Scenarios scale in difficulty with your league level and the opponent's strength.
+Each match gives you 2–4 attacks, each a passage of play that ends in one of these (see *Matchday* below). Scenarios scale in difficulty with your league level and the opponent's strength.
 
 ### Controls (one-handed, portrait)
 
@@ -55,6 +55,7 @@ The control scheme depends on the scenario:
 |---|---|
 | Free kick, penalty, corner delivery | **Set-piece controls** (below): aim, contact point, power meter. Time to think. |
 | Header, volley | **Timing:** aim, then tap as the cross arrives. |
+| Passes in a move | **Swipe a pass:** draw from the ball to where you want it; speed sets the weight. Runs are shown as arrows. |
 | Edge of the box, 1-on-1, through ball | **Draw to shoot:** swipe a line from the ball. Where the line ends is the target, its bulge sets the curl, and its speed sets the power (too fast or too slow sprays it). Quick, under pressure. |
 
 Set-piece controls:
@@ -100,10 +101,16 @@ The same inputs always produce the same flight, so players can learn and master 
 
 ### Matchday
 
-- You get **2–4 moments**, more against stronger opponents (later also by cup stage: a final is 4).
-- The opponent's goals are fixed before kick-off, so the match has a clear **target**: e.g. *4 moments, score 3 to win, 2 to draw*. With N moments the opponent scores max(1, N − 2). Each moment you complete (goal or assist) is a goal for your side, so the score reflects the target exactly.
-- **You don't only play as yourself.** Up to half the moments are played as a teammate (shown as "Play as #8 Ben Varga"). Teammates' goals count for the result but only a little for your rating.
-- The pre-match screen shows the target; progress pips (one per moment, the winning one ringed) show it during the match.
+- You get **2–4 attacks**, more against stronger opponents (later also by cup stage: a final is 4).
+- The opponent's goals are fixed before kick-off, so the match has a clear **target**: e.g. *4 attacks, score 3 to win, 2 to draw*. With N attacks the opponent scores max(1, N − 2). Each attack that ends in a goal for your side counts, so the score reflects the target exactly.
+- **An attack is a passage of play**, not a single kick. It starts from:
+  - **winning the ball back** in the opposition half, or a **throw-in** (taken short): then you **swipe passes** between teammates (1–2 passes) to make a chance, and finish it (one-on-one or a shot with defenders closing);
+  - a **set piece**: direct free kick, corner or (rarely) a penalty, which is one kick.
+- **You control the whole move**, whoever has the ball, like the team in Score! Hero. Your own player wears a **★ above his head**; your run is drawn in yellow, teammates' runs in white.
+- Each pass: 2–3 teammates make runs, each tracked by a marker, and a defender closes down the passer (the "closing in" bar). Weight matters: a pass too hot to control, or one a marker reaches first, ends the move. A pass the runner takes moves play to where he received it.
+- Some set pieces are taken by a teammate ("Taken by #8 Ben Varga").
+- **Rating:** your own goals and assists count most, completed passes add a little, being part of a teammate's goal adds a touch.
+- The pre-match screen shows the target; progress pips (one per attack, the winning one ringed) show it during the match.
 
 ### Match result
 
@@ -245,7 +252,7 @@ The clock runs between your moments with a ticker of goals. You get a **match ra
    - goal detection, the slow-motion goal moment and a replay
    - *Must feel great before anything else is built.*
 2. **All scenario types:** penalty, corner (taking and heading), 1-on-1, edge of the box, cutback volley, pass-to-assist. Difficulty scaling.
-3. **Player and match:** procedural characters with animations, kits, the match flow (2–4 moments with a win/draw target, some played as a teammate), match rating, celebrations.
+3. **Player and match:** procedural characters with animations, kits, the match flow (2–4 attacks with a win/draw target: passages of play you control with swipe passes, plus set pieces), match rating, celebrations.
 4. **Career loop:** calendar, energy, training drills, XP and stats, traits, selection, contracts and transfers, ageing, season end.
 5. **World:** leagues, generated clubs and players, table and fixtures, cups, the national team.
 6. **Off-pitch life:** money, shop (cars, houses, pets), partners, social events, agent, media, event cards.

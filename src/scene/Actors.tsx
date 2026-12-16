@@ -8,6 +8,7 @@ import { BALL_R } from '../sim/constants';
 import { ACT, MOVER_STRIDE, moverAt, previewPath, rushKeeperAt, yawDir } from '../sim/shot';
 import { Look, randomLook, TeamKit } from '../game/look';
 import { useProfile } from '../game/profile';
+import type { Player } from '../sim/passage';
 import { buildCharacter, disposeRig, resetPose, Rig } from './character';
 import { ballTexture } from './textures';
 
@@ -17,12 +18,38 @@ import { ballTexture } from './textures';
 /** Your look, in your club's colours (keeping your own shirt number). */
 export const inKit = (look: Look, kit: TeamKit): Look => ({ ...look, kit: { ...kit, number: look.kit.number } });
 
+// The star over your own player in a match, so you can pick yourself out among teammates.
+let starGeo: THREE.BufferGeometry | null = null;
+let starMat: THREE.Material | null = null;
+export function makeStar() {
+  if (!starGeo) {
+    const sh = new THREE.Shape();
+    for (let i = 0; i <= 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+      const r = i % 2 ? 0.085 : 0.2;
+      if (i === 0) sh.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else sh.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    starGeo = new THREE.ExtrudeGeometry(sh, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 1 });
+    starGeo.translate(0, 0, -0.025);
+    starMat = new THREE.MeshBasicMaterial({ color: '#ffd400' });
+  }
+  const m = new THREE.Mesh(starGeo, starMat!);
+  m.position.y = 2.6;
+  m.scale.setScalar(2);
+  m.name = 'you-star';
+  return m;
+}
+
+/** A player in a passage of play: you in your own look, teammates generated from their seed. */
+export const lookFor = (p: Player | undefined, mine: Look, kit: TeamKit): Look => (!p || p.you ? inKit(mine, kit) : randomLook(p.seed, kit, { number: p.number }));
+
 /** Whoever you're controlling: you, or the teammate this match moment belongs to. */
 export function useHeroLook(): Look {
   const mine = useProfile((s) => s.look);
   const kit = useGame((s) => s.kits.mine);
-  const mate = useGame((s) => s.mate);
-  return useMemo(() => (mate ? randomLook(mate.seed, kit, { number: mate.number }) : inKit(mine, kit)), [mine, kit, mate]);
+  const hero = useGame((s) => s.cast?.hero);
+  return useMemo(() => lookFor(hero, mine, kit), [mine, kit, hero]);
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -271,8 +298,16 @@ export function Taker() {
   const rig = useMemo(() => buildCharacter(look), [look]);
   useEffect(() => () => disposeRig(rig), [rig]);
   const blob = useMemo(() => makeBlob(1.1), []);
-  useFrame(() => {
+  const star = useMemo(() => makeStar(), []);
+  useEffect(() => {
+    rig.root.add(star);
+    return () => void rig.root.remove(star);
+  }, [rig, star]);
+  useFrame((_, dt) => {
     const s = useGame.getState();
+    // Only in the wide view of a move; on a shot the camera is already behind you.
+    star.visible = !!s.cast?.hero.you && !!s.match && s.setup.receive === 'control';
+    star.rotation.y += dt * 2.5;
     // Headers/volleys: you're one of the movers, not standing over a dead ball.
     const show = s.setup.controls !== 'timing' && s.phase !== 'celebrate';
     rig.root.visible = show;
@@ -588,15 +623,25 @@ export function Movers() {
   const setup = useGame((s) => s.setup);
   const hero = useHeroLook();
   const kits = useGame((s) => s.kits);
+  const cast = useGame((s) => s.cast);
+  const mine = useProfile((s) => s.look);
   const rigs = useMemo(
-    () =>
-      setup.movers.map((m, i) => {
+    () => {
+      let k = 0;
+      return setup.movers.map((m, i) => {
         if (m.role === 'hero') return buildCharacter(hero);
+        if (m.role === 'mate' && cast && cast.mates[k]) {
+          const p = cast.mates[k++];
+          const rig = buildCharacter(lookFor(p, mine, kits.mine));
+          if (p.you) rig.root.add(makeStar());
+          return rig;
+        }
         const kit = m.role === 'def' ? kits.opp : kits.mine;
         return buildCharacter(randomLook(setup.seed * 17 + i * 101, kit));
-      }),
+      });
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [kickNo, setup, hero, kits],
+    [kickNo, setup, hero, kits, cast, mine],
   );
   const blobs = useMemo(() => rigs.map(() => makeBlob(1)), [rigs]);
   useEffect(() => () => rigs.forEach(disposeRig), [rigs]);
@@ -674,4 +719,68 @@ export function Movers() {
       ))}
     </group>
   );
+}
+
+// ---------------------------------------------------------------------------
+// Run arrows: where each teammate is heading, shown while you pick your pass.
+
+function arrowGeometry(from: { x: number; z: number }, to: { x: number; z: number }) {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const L = Math.max(0.5, Math.hypot(dx, dz));
+  const ux = dx / L;
+  const uz = dz / L;
+  const px = -uz;
+  const pz = ux;
+  const w = 0.22;
+  const head = Math.min(1.6, L * 0.4);
+  const bx = to.x - ux * head;
+  const bz = to.z - uz * head;
+  const y = 0.03;
+  // Shaft (two triangles) and head (one).
+  const v = [
+    from.x + px * w, y, from.z + pz * w,
+    from.x - px * w, y, from.z - pz * w,
+    bx + px * w, y, bz + pz * w,
+    from.x - px * w, y, from.z - pz * w,
+    bx - px * w, y, bz - pz * w,
+    bx + px * w, y, bz + pz * w,
+    bx + px * w * 3, y, bz + pz * w * 3,
+    bx - px * w * 3, y, bz - pz * w * 3,
+    to.x, y, to.z,
+  ];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  return g;
+}
+
+export function RunArrows() {
+  const setup = useGame((s) => s.setup);
+  const cast = useGame((s) => s.cast);
+  const group = useMemo(() => {
+    const grp = new THREE.Group();
+    if (setup.receive !== 'control') return grp;
+    let k = 0;
+    for (const m of setup.movers) {
+      if (m.role !== 'mate') continue;
+      const you = !!cast?.mates[k++]?.you;
+      const mat = new THREE.MeshBasicMaterial({ color: you ? '#ffd400' : '#ffffff', transparent: true, opacity: you ? 0.85 : 0.6, depthWrite: false, side: THREE.DoubleSide });
+      grp.add(new THREE.Mesh(arrowGeometry(m.from, m.to), mat));
+    }
+    return grp;
+  }, [setup, cast]);
+  useEffect(
+    () => () =>
+      group.children.forEach((c) => {
+        const m = c as THREE.Mesh;
+        m.geometry.dispose();
+        (m.material as THREE.Material).dispose();
+      }),
+    [group],
+  );
+  useFrame(() => {
+    const p = useGame.getState().phase;
+    group.visible = p === 'aim' || p === 'power';
+  });
+  return <primitive object={group} />;
 }

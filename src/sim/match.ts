@@ -4,7 +4,7 @@
 import type { Pattern, TeamKit } from '../game/look';
 import { CLUBS, ClubDef, colourDist, CrestShape } from './clubs';
 import { rng } from './math';
-import { randomMomentType } from './moments';
+import { FIRST, isMove, LAST, PassageStart, randomStart } from './passage';
 import type { MomentType, Tier } from './shot';
 
 // ---------------------------------------------------------------------------
@@ -67,9 +67,6 @@ export function generateClub(seed: number, tier: number, avoid?: Club): Club {
 // ---------------------------------------------------------------------------
 // Plan: 2-4 moments, a target to hit (DESIGN.md section 3, "Matchday")
 
-const FIRST = ['Jake', 'Tom', 'Ollie', 'Kai', 'Marcus', 'Leon', 'Danny', 'Ryan', 'Theo', 'Sami', 'Luca', 'Ben', 'Callum', 'Jordan', 'Ade', 'Reece', 'Mo', 'Harvey'];
-const LAST = ['Pike', 'Hollins', 'Mbeki', 'Doyle', 'Varga', 'Okafor', 'Price', 'Sato', 'Lund', 'Quinn', 'Ferris', 'Abara', 'Kowal', 'Brannigan', 'Nyland', 'Tully', 'Castell', 'Mercer'];
-
 /** A teammate you take control of for one moment. */
 export interface Mate {
   name: string;
@@ -79,9 +76,9 @@ export interface Mate {
 
 export interface PlannedMoment {
   minute: number;
-  type: MomentType;
+  start: PassageStart;
   seed: number;
-  mate: Mate | null; // null: it's you
+  mate: Mate | null; // set pieces: a teammate takes it (null: you). Moves: you control everyone.
 }
 
 export interface OppGoal {
@@ -118,7 +115,7 @@ export function planMatch(seed: number, you: Club, oppSeed = seed + 1): MatchPla
   const all = [...minutes];
   const oppMin = all.slice(n).sort((a, b) => a - b);
   const name = () => `${FIRST[Math.floor(r() * FIRST.length)]} ${LAST[Math.floor(r() * LAST.length)]}`;
-  // Up to half the moments go to a teammate, never two pens.
+  // Mostly passages of play; set pieces now and then, some taken by a teammate. Never two pens.
   let pens = 0;
   let mates = 0;
   const used = new Set<number>();
@@ -127,17 +124,17 @@ export function planMatch(seed: number, you: Club, oppSeed = seed + 1): MatchPla
     .sort((a, b) => a - b)
     .map((minute, i) => {
       const ms = seed * 131 + i * 977;
-      let type = randomMomentType(ms);
-      if (type === 'penalty' && pens++ > 0) type = 'edge';
+      let start = randomStart(ms);
+      if (start === 'penalty' && pens++ > 0) start = 'regain';
       let mate: Mate | null = null;
-      if (mates < Math.floor(n / 2) && r() < 0.4) {
+      if (!isMove(start) && mates < Math.floor(n / 2) && r() < 0.4) {
         mates++;
         let number = 2 + Math.floor(r() * 22);
         while (used.has(number)) number = 2 + Math.floor(r() * 22);
         used.add(number);
         mate = { name: name(), number, seed: ms * 7 + 5 };
       }
-      return { minute, type, seed: ms, mate };
+      return { minute, start, seed: ms, mate };
     });
   const oppGoals = oppMin.map((minute) => ({ minute, scorer: name() }));
   const level = Math.min(1, ((you.tier - 1) / 4) * 0.8 + (opp.strength - 0.35) * 0.4);
@@ -149,16 +146,18 @@ export function planMatch(seed: number, you: Club, oppSeed = seed + 1): MatchPla
 
 export interface Outcome {
   minute: number;
-  type: MomentType;
+  type: MomentType; // the last kick of the move
   tier: Tier;
   label: string;
-  goal: boolean; // scored
-  assist: boolean; // set it up
-  mate: string | null; // played as this teammate
+  team: boolean; // we scored
+  goal: boolean; // you scored
+  assist: boolean; // you set it up
+  mate: string | null; // who took the last kick, if not you
+  passes: number; // passes you completed in the move
 }
 
 /** A moment counts if it ends in a goal for your side. */
-export const completed = (o: Outcome) => o.goal || o.assist;
+export const completed = (o: Outcome) => o.team;
 
 export interface TickerItem {
   minute: number;
@@ -182,13 +181,15 @@ export function scoreAt(plan: MatchPlan, outcomes: Outcome[], minute: number): {
   for (const o of outcomes) {
     if (o.minute > minute) continue;
     if (completed(o)) score.you++;
-    const who = o.mate ? o.mate.split(' ').pop()! : 'YOU';
+    const who = o.mate ? o.mate.split(' ').pop()! : '';
     const text = o.goal
-      ? `${o.mate ? `${o.mate} scores` : 'YOU score'}! ${o.label.replace(/!$/, '')}`
-      : o.assist
-        ? `${o.mate ? `${who}'s` : 'Your'} assist!`
-        : `${o.mate ? `${who}'s` : 'Your'} chance: ${o.label.toLowerCase()}`;
-    ticker.push({ minute: o.minute, text, kind: o.goal && !o.mate ? 'goal-you' : completed(o) ? 'goal-us' : 'chance' });
+      ? `YOU score! ${o.label.replace(/!$/, '')}`
+      : o.team
+        ? `${o.mate ?? 'We'} score${o.mate ? 's' : ''}!${o.assist ? ' Your assist' : ''}`
+        : o.mate
+          ? `${who}'s chance: ${o.label.toLowerCase()}`
+          : `Your chance: ${o.label.toLowerCase()}`;
+    ticker.push({ minute: o.minute, text, kind: o.goal ? 'goal-you' : o.team ? 'goal-us' : 'chance' });
   }
   ticker.sort((a, b) => a.minute - b.minute);
   return { score, ticker };
@@ -218,8 +219,14 @@ export function matchRating(plan: MatchPlan, outcomes: Outcome[]): Rating {
   let chances = 0;
   const lines: string[] = [];
   for (const o of outcomes) {
+    r += Math.min(3, o.passes) * 0.08;
+    if (o.assist) {
+      assists++;
+      r += 0.8;
+    }
     if (o.mate) {
-      r += completed(o) ? 0.15 : -0.05;
+      // Someone else took the last kick: a little credit for being part of it.
+      if (o.team && !o.assist) r += 0.1;
       continue;
     }
     chances++;
@@ -230,14 +237,13 @@ export function matchRating(plan: MatchPlan, outcomes: Outcome[]): Rating {
       if (o.tier === 'topbins') r += 0.3;
       if (o.tier === 'screamer') r += 0.5;
     } else if (o.assist) {
-      assists++;
-      r += 0.8;
+      // Your delivery, finished by a teammate (corner).
     } else if (o.tier === 'saved') {
       onTarget++;
       r += 0.1;
     } else if (o.tier === 'post') r += 0.15;
     else r -= 0.3;
-    if (!completed(o) && BIG_CHANCE.includes(o.type)) {
+    if (!o.team && BIG_CHANCE.includes(o.type)) {
       r -= 0.4;
       lines.push(`Missed a big chance (${o.minute}')`);
     }
