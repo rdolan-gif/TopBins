@@ -13,6 +13,18 @@ await page.goto(url);
 await page.evaluate(() => localStorage.clear());
 await page.reload();
 await page.waitForTimeout(2500);
+// Past the title screen: a career at a pub, tutorial done, on the hub (__skipToHub).
+await page.evaluate(() => {
+  const { useCareer, useGame } = window.__topbins;
+  if (!useCareer.getState().begun) useCareer.getState().begin('Red Lion');
+  useCareer.getState().finishTutorial();
+  // This one's about a League Two season: get through the pub league and sign.
+  const k = useCareer.getState;
+  while (k().season.tier === 0 && k().season.round < k().season.rounds.length) k().recordMatch([2, 1], 7, { goals: 1, assists: 0, onTarget: 1, passes: 2, rating: 7 });
+  if (k().season.tier === 0) k().signContract(k().offers()[0]);
+  useGame.getState().openHub('home');
+});
+await page.waitForTimeout(300);
 await page.screenshot({ path: `${out}/s-0-home.png` });
 await page.click('.tabbar >> text=Season');
 await page.waitForTimeout(500);

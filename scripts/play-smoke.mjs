@@ -13,6 +13,14 @@ page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 await page.addInitScript((v) => (window.__STARTS = v), process.env.STARTS ?? 'counter,regain,throwin,press');
 await page.goto(url);
 await page.waitForTimeout(2500);
+// Past the title screen: a career at a pub, tutorial done, on the hub (__skipToHub).
+await page.evaluate(() => {
+  const { useCareer, useGame } = window.__topbins;
+  if (!useCareer.getState().begun) useCareer.getState().begin('Red Lion');
+  useCareer.getState().finishTutorial();
+  useGame.getState().openHub('home');
+});
+await page.waitForTimeout(300);
 await page.click('text=Play match');
 await page.waitForTimeout(500);
 await page.evaluate(() => {

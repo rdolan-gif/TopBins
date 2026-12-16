@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { audio } from '../game/audio';
+import { pubTown } from '../sim/places';
 import { useCareer } from '../game/career';
 import { useGame, HubTab, Mode } from '../game/store';
 import { MAX_TIER, PUB_TIER } from '../sim/clubs';
@@ -15,6 +16,9 @@ import { LeagueTable, StatBars } from './Career';
 // and tabs for the season, training and the locker room.
 
 type Result = 'W' | 'D' | 'L';
+/** Your pub's town (only while you're at the pub: the league name uses it). */
+const myTown = () => pubTown(useCareer.getState().club);
+
 const resultOf = (a: number, b: number): Result => (a > b ? 'W' : a < b ? 'L' : 'D');
 
 /** Your games this season, in order: played ones with the score (yours first). */
@@ -90,11 +94,14 @@ function Header() {
   const season = career.season;
   return (
     <header className="hub-head">
+      <button className="hub-menu" aria-label="Main menu" onClick={() => useGame.getState().openTitle()}>
+        ☰
+      </button>
       <Crest club={club} size={34} />
       <div className="hub-club">
         <div className="hub-name">{club.name}</div>
         <div className="hub-sub">
-          {leagueName(season.tier)} · {season.round ? ordinal(position(season)) : seasonLabel(season.year)}
+          {leagueName(season.tier, myTown())} · {season.round ? ordinal(position(season)) : seasonLabel(season.year)}
         </div>
       </div>
       <div className="hub-me" onClick={() => useGame.getState().openHub('season')}>
@@ -178,7 +185,7 @@ function SeasonTab() {
       {view === 'table' && (
         <>
           <div className="eyebrow">
-            {leagueName(season.tier)} · {seasonLabel(season.year)} ·{' '}
+            {leagueName(season.tier, myTown())} · {seasonLabel(season.year)} ·{' '}
             {season.tier === PUB_TIER ? `game ${career.log.length}/${PUB_GAMES}` : `Matchday ${Math.min(season.round, season.rounds.length)}/${season.rounds.length}`}
           </div>
           <LeagueTable season={season} />
@@ -239,7 +246,7 @@ function SeasonTab() {
                   <li key={h.year}>
                     <span className="h-year">{h.year === 0 ? 'Pub' : `S${h.year}`}</span>
                     <span className="h-league">
-                      {leagueName(h.tier)}, {ordinal(h.pos)}
+                      {leagueName(h.tier, pubTown(h.club))}, {ordinal(h.pos)}
                       {h.fate !== 'stayed' ? ` · ${h.fate}` : ''}
                     </span>
                     <span className="h-stats">
@@ -273,7 +280,7 @@ function TrainTab() {
   const st = useGame.getState();
   return (
     <div className="hub-panel">
-      <div className="eyebrow">Practice any situation at your level ({leagueName(tier)})</div>
+      <div className="eyebrow">Practice any situation at your level ({leagueName(tier, myTown())})</div>
       <div className="drills">
         {DRILLS.map((d) => (
           <button key={d.mode} className="drill" onClick={() => (audio.unlock(), st.setPractice(d.mode, Math.max(1, tier)))}>

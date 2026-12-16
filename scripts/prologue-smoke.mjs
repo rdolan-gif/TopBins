@@ -14,6 +14,14 @@ await page.goto(url);
 await page.evaluate(() => localStorage.clear());
 await page.reload();
 await page.waitForTimeout(3000);
+// Past the title screen: a career at a pub, tutorial done, on the hub (__skipToHub).
+await page.evaluate(() => {
+  const { useCareer, useGame } = window.__topbins;
+  if (!useCareer.getState().begun) useCareer.getState().begin('Red Lion');
+  useCareer.getState().finishTutorial();
+  useGame.getState().openHub('home');
+});
+await page.waitForTimeout(300);
 await page.screenshot({ path: `${out}/p-0-hub.png` });
 await page.click('text=Play match');
 await page.waitForTimeout(500);

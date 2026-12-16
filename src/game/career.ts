@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { PUB_TIER } from '../sim/clubs';
 import { contractOffers, Offer } from '../sim/contracts';
+import { pubTown } from '../sim/places';
 import { generateClub } from '../sim/match';
 import { MatchContribution, matchGrowth, muscleFor, seasonGrowth, START_AGE, START_STATS, Stats } from '../sim/player';
 import { fate, Fate, newSeason, nextWorld, playRound, position, Season, seasonOver, startingWorld, World } from '../sim/season';
@@ -44,6 +45,8 @@ export interface CareerData {
   season: Season;
   log: MatchLog[]; // this season
   history: SeasonSummary[];
+  begun?: boolean; // you've picked your pub (a career made only so the app has something to show is not begun)
+  tutorial?: boolean; // the next match is your first: the coach talks you through it
 }
 
 interface Career extends CareerData {
@@ -55,30 +58,41 @@ interface Career extends CareerData {
   offers: () => Offer[];
   signContract: (offer: Offer) => void;
   newCareer: () => void;
+  /** A new career at the pub you picked; your first match is the tutorial. */
+  begin: (pub: string) => void;
+  finishTutorial: () => void;
 }
 
 const newSeed = () => (Math.random() * 2 ** 31) | 0;
 
-function fresh(keepClub = true): CareerData {
-  // Keep the club this device already had if there is one (from before careers existed).
-  let seed = 0;
-  try {
-    if (keepClub) seed = Number(localStorage.getItem('topbins.clubSeed')) || 0;
-  } catch {
-    /* private mode */
-  }
+function fresh(pub?: string): CareerData {
   // You start out at your local pub team: ten games to catch a scout's eye (season 0, the prologue).
-  const club = generateClub(seed || newSeed(), PUB_TIER).name;
+  const club = pub ?? generateClub(newSeed(), PUB_TIER).name;
   const world = startingWorld();
-  return { v: 2, club, world, age: START_AGE, stats: { ...START_STATS }, season: newSeason(club, PUB_TIER, 0, newSeed(), world), log: [], history: [] };
+  return {
+    v: 2,
+    club,
+    world,
+    age: START_AGE,
+    stats: { ...START_STATS },
+    season: newSeason(club, PUB_TIER, 0, newSeed(), world),
+    log: [],
+    history: [],
+    begun: !!pub,
+    tutorial: !!pub,
+  };
 }
+
+/** The town your Sunday league is in, while you're still at the pub. */
+export const careerTown = (d: Pick<CareerData, 'club' | 'season'>) => (d.season.tier === PUB_TIER ? pubTown(d.club) : null);
 
 function load(): CareerData {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const d = JSON.parse(raw) as CareerData;
-      if (d.v === 2 && d.season?.rounds && d.world) return d;
+      // Saves from before the title screen were careers already under way.
+      if (d.v === 2 && d.season?.rounds && d.world) return { ...d, begun: d.begun ?? true };
     }
   } catch {
     /* fall through */
@@ -88,8 +102,8 @@ function load(): CareerData {
 
 function save(d: CareerData) {
   try {
-    const { v, club, world, contract, age, stats, season, log, history } = d;
-    localStorage.setItem(KEY, JSON.stringify({ v, club, world, contract, age, stats, season, log, history }));
+    const { v, club, world, contract, age, stats, season, log, history, begun, tutorial } = d;
+    localStorage.setItem(KEY, JSON.stringify({ v, club, world, contract, age, stats, season, log, history, begun, tutorial }));
   } catch {
     /* private mode: this session only */
   }
@@ -165,7 +179,7 @@ export const useCareer = create<Career>((set, get) => {
     offers: () => {
       const s = get();
       const sum = summarise(s);
-      return contractOffers(s.world, s.season.seed, sum.avgRating || 6, sum.goals);
+      return contractOffers(s.world, s.season.seed, sum.avgRating || 6, sum.goals, s.club);
     },
     signContract: (offer) => {
       const s = get();
@@ -179,6 +193,8 @@ export const useCareer = create<Career>((set, get) => {
         history: [...s.history, summarise(s)],
       });
     },
-    newCareer: () => commit(fresh(false)),
+    newCareer: () => commit(fresh()),
+    begin: (pub) => commit({ ...fresh(pub) }),
+    finishTutorial: () => commit({ tutorial: false }),
   };
 });

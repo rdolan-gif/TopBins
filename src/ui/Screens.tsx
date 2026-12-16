@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { audio } from '../game/audio';
 import type { TeamKit } from '../game/look';
 import { CelebrationChoice, useProfile } from '../game/profile';
+import { pubTown } from '../sim/places';
+import { PubPicker, Title } from './Title';
 import { useCareer } from '../game/career';
 import { useGame } from '../game/store';
 import { STAT_NAMES, Stats } from '../sim/player';
@@ -66,6 +68,9 @@ export function Shirt({ kit, size = 54, number }: { kit: TeamKit; size?: number;
   );
 }
 
+/** Your pub's town (only while you're at the pub: the league name uses it). */
+const myTown = () => pubTown(useCareer.getState().club);
+
 const FATE_TEXT = { champions: 'CHAMPIONS!', promoted: 'PROMOTED!', relegated: 'RELEGATED', stayed: 'SEASON OVER', scouted: 'SCOUTED!' } as const;
 
 /** End of the pub league: three League Two clubs want to sign you. */
@@ -80,10 +85,10 @@ function Offers() {
   return (
     <div className="screen panel-screen">
       <div className="panel">
-        <div className="eyebrow">Prologue · {leagueName(career.season.tier)}</div>
+        <div className="eyebrow">Prologue · {leagueName(career.season.tier, myTown())}</div>
         <div className="fate scouted">SCOUTED!</div>
         <p className="blurb center">
-          {log.length} games for {career.club.startsWith('The ') ? '' : 'the '}{career.club}: {goals} goal{goals === 1 ? '' : 's'}, average rating {avg}. Word got round. Three League Two clubs want you in their academy.
+          {log.length} games for {career.club.startsWith('The ') ? '' : 'the '}{career.club}: {goals} goal{goals === 1 ? '' : 's'}, average rating {avg}. Word got round. Three local League Two clubs want you in their academy.
         </p>
         <div className="offers">
           {offers.map((o) => {
@@ -95,6 +100,12 @@ function Offers() {
                   <Crest club={club} size={40} />
                   <div>
                     <div className="offer-name">{o.club}</div>
+                    {o.town && (
+                      <div className="offer-sub">
+                        {o.town}
+                        {o.miles !== undefined ? ` · ${o.miles} miles from home` : ''}
+                      </div>
+                    )}
                     <div className="offer-sub">{o.outlook}</div>
                   </div>
                 </div>
@@ -141,7 +152,7 @@ function SeasonReview() {
     <div className="screen panel-screen">
       <div className="panel">
         <div className="eyebrow">
-          {seasonLabel(season.year)} · {leagueName(season.tier)}
+          {seasonLabel(season.year)} · {leagueName(season.tier, myTown())}
         </div>
         <div className={`fate ${f}`}>{FATE_TEXT[f]}</div>
         <p className="blurb center">
@@ -151,7 +162,7 @@ function SeasonReview() {
               Next season: <b>{leagueName(next)}</b>.
             </>
           ) : (
-            <>Another season in {inLeague(season.tier)}.</>
+            <>Another season in {inLeague(season.tier, myTown())}.</>
           )}
         </p>
         <LeagueTable season={season} />
@@ -221,7 +232,7 @@ function Prematch() {
     <div className="screen panel-screen">
       <div className="panel">
         <div className="eyebrow">
-          {leagueName(league)} · {match.plan.youAreHome ? 'Home' : 'Away'}
+          {leagueName(league, myTown())} · {match.plan.youAreHome ? 'Home' : 'Away'}
         </div>
         <Fixture />
         <div className="objective">
@@ -238,7 +249,8 @@ function Prematch() {
           </div>
         </div>
         <p className="blurb">
-          {match.plan.opp.name} will score {match.plan.oppGoals.length === 1 ? 'once' : `${match.plan.oppGoals.length} times`}. Every attack you finish is a goal for us. You control the whole move: swipe passes between teammates, then shoot. You're the one with the ★.
+          {match.plan.opp.name} will score {match.plan.oppGoals.length === 1 ? 'once' : `${match.plan.oppGoals.length} times`}. Every attack you finish is a goal for us. You make every pass in the move, then shoot. You're the one with the ★.
+          {match.plan.tutorial && <b className="tut-note"> Your first game: the gaffer will talk you through it.</b>}
         </p>
         <FixtureContext opp={match.plan.opp.name} />
         <h3>Goal celebration</h3>
@@ -377,7 +389,7 @@ function Gains({ gains }: { gains: Partial<Stats> | null }) {
   return (
     <div className="gains">
       <span className="pos">
-        {ordinal(position(season))} in {leagueName(season.tier)}
+        {ordinal(position(season))} in {leagueName(season.tier, myTown())}
       </span>
       {keys.map((k) => (
         <span key={k} className="gain">
@@ -407,6 +419,12 @@ function Fulltime() {
         <Scoreboard minute={90} />
         <Pips plan={plan} outcomes={outcomes} idx={-1} />
         <div className={`result-chip ${rating.result}`}>{rating.result === 'win' ? 'WIN' : rating.result === 'loss' ? 'DEFEAT' : 'DRAW'}</div>
+        {plan.tutorial && (
+          <div className="coach static">
+            <div className="coach-who">GAFFER</div>
+            <div className="coach-text">That's the basics. Nine games left to get yourself noticed: the scouts from the clubs round here will be watching.</div>
+          </div>
+        )}
         <div className="rating-row">
           <div className={`rating ${ratingClass}`} aria-label={`Match rating ${rating.rating.toFixed(1)}`}>
             {rating.rating.toFixed(1)}
@@ -449,6 +467,8 @@ function Fulltime() {
 
 export function Screens() {
   const screen = useGame((s) => s.screen);
+  if (screen === 'title') return <Title />;
+  if (screen === 'pubs') return <PubPicker />;
   if (screen === 'home') return <Hub />;
   if (screen === 'prematch') return <Prematch />;
   if (screen === 'interlude') return <Interlude />;

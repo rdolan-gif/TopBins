@@ -9,6 +9,7 @@ import { yawDir, type ShotSetup } from '../sim/shot';
 import { BALL_R } from '../sim/constants';
 import { arrowLength } from '../scene/Actors';
 import { LiveScore, Screens } from './Screens';
+import { Coach, SweetMarker } from './Coach';
 import { LEAGUE_NAMES } from '../sim/season';
 
 const YAW_PER_PX = 0.085 * DEG;
@@ -777,6 +778,7 @@ export function Hud() {
   return (
     <div className="hud">
       <GestureLayer />
+      <SweetMarker />
       <PullLabel />
       <PlayMsg />
       <GoalPanel />
@@ -792,6 +794,7 @@ export function Hud() {
         <PowerMeter />
       </div>
       <Summary />
+      <Coach />
       <PracticeSheet />
     </div>
   );

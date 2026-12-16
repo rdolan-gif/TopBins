@@ -11,11 +11,12 @@ export const LEAGUE_NAMES = ['League Two', 'League One', 'Championship', 'Top Fl
 export const PUB_LEAGUE = 'Sunday Pub League';
 /** The pub league's prologue: 10 games against 10 other pubs, then the scouts come calling. */
 export const PUB_GAMES = 10;
-export const leagueName = (tier: number) => (tier === PUB_TIER ? PUB_LEAGUE : LEAGUE_NAMES[tier - 1]);
+/** The division's name; the pub league takes your town's name when we know it. */
+export const leagueName = (tier: number, town?: string | null) => (tier === PUB_TIER ? (town ? `${town} Sunday League` : PUB_LEAGUE) : LEAGUE_NAMES[tier - 1]);
 /** "Season 3", or "Prologue" for the pub league. */
 export const seasonLabel = (year: number) => (year === 0 ? 'Prologue' : `Season ${year}`);
 /** "in League Two", "in the Championship". */
-export const inLeague = (tier: number) => (tier >= 3 || tier === PUB_TIER ? 'the ' : '') + leagueName(tier);
+export const inLeague = (tier: number, town?: string | null) => (tier >= 3 || tier === PUB_TIER ? 'the ' : '') + leagueName(tier, town);
 export const UP = 3; // promoted (not from the top tier)
 export const DOWN = 3; // relegated (not from League Two: there's nowhere below yet)
 

@@ -110,6 +110,7 @@ export interface MatchPlan {
   oppGoals: OppGoal[]; // they score these whatever happens
   toWin: number; // moments to complete for a win
   toDraw: number;
+  tutorial?: boolean; // your first match: the coach talks you through it
 }
 
 /** How many moments you get: more against stronger sides (they score more too). */
@@ -155,6 +156,24 @@ export function planMatch(seed: number, you: Club, opp?: Club, home?: boolean): 
   const oppGoals = oppMin.map((minute) => ({ minute, scorer: name() }));
   const level = Math.max(0, Math.min(1, ((you.tier - 1) / (MAX_TIER - 1)) * 0.8 + (opp.strength - 0.35) * 0.4 - (you.tier === PUB_TIER ? 0.1 : 0)));
   return { seed, you, opp, youAreHome, level, moments, oppGoals, toWin: nOpp + 1, toDraw: nOpp };
+}
+
+/** Your first match: two moves you start on the ball (a regain, then a counter) and a free kick of
+ * your own, against gentle opposition. Score two to win. */
+export function tutorialPlan(seed: number, you: Club, opp?: Club, home?: boolean): MatchPlan {
+  const p = planMatch(seed, you, opp, home);
+  // A seed where you (the star) start on the ball: the engine picks the first carrier from it.
+  const yours = (base: number) => {
+    let ms = base;
+    while ((ms >>> 3) % 5 !== 0) ms++;
+    return ms;
+  };
+  const moments: PlannedMoment[] = [
+    { minute: 12, start: 'regain', seed: yours(seed * 131 + 1), mate: null },
+    { minute: 38, start: 'counter', seed: yours(seed * 131 + 977), mate: null },
+    { minute: 71, start: 'freekick', seed: seed * 131 + 1954, mate: null },
+  ];
+  return { ...p, moments, oppGoals: [{ minute: 55, scorer: p.oppGoals[0]?.scorer ?? 'Their No. 9' }], toWin: 2, toDraw: 1, level: 0, tutorial: true };
 }
 
 // ---------------------------------------------------------------------------

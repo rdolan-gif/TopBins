@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { DEG } from '../sim/math';
-import { Club, clubDef, makeClub, MatchPlan, matchRating, Outcome, planMatch, scoreAt } from '../sim/match';
+import { Club, clubDef, makeClub, MatchPlan, matchRating, Outcome, planMatch, scoreAt, tutorialPlan } from '../sim/match';
 import { applyStats, Stats, sweetRadius } from '../sim/player';
 import { MAX_TIER } from '../sim/clubs';
 import { nextFixture } from '../sim/season';
@@ -18,7 +18,7 @@ import { TEAM_KITS, TeamKit } from './look';
 /** 'contact': drag controls, after you pull back: the close-up of the ball, waiting for your tap.
  * 'live': open play running in the match engine (live.play) until your next decision. */
 export type Phase = 'aim' | 'power' | 'contact' | 'live' | 'runup' | 'cross' | 'flight' | 'result' | 'celebrate' | 'replay' | 'summary';
-export type Screen = 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime' | 'seasonEnd';
+export type Screen = 'title' | 'pubs' | 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime' | 'seasonEnd';
 export type HubTab = 'home' | 'season' | 'train';
 
 export interface Kits {
@@ -123,6 +123,11 @@ interface GameState {
   goHome: () => void;
   startPractice: () => void;
   newMatch: () => void;
+  /** The title screen ("Continue" / "New career"), and the pub picker for a new career. */
+  openTitle: () => void;
+  pickPub: () => void;
+  /** Sign for your pub and go straight to your first match (the tutorial). */
+  startCareer: (pub: string) => void;
   openHub: (tab: HubTab) => void;
   nextSeason: () => void;
   sign: (offer: Offer) => void;
@@ -221,7 +226,7 @@ export const useGame = create<GameState>((set, get) => {
   };
   return {
     ...freshKick(firstSeed, 0, loadMode(), Math.min(MAX_TIER, loadNum('topbins.league', 1))),
-    screen: 'home',
+    screen: 'title',
     hubTab: 'home',
     club: careerClub(),
     match: null,
@@ -498,7 +503,8 @@ export const useGame = create<GameState>((set, get) => {
     goHome: () => {
       live.play = null;
       resetLive();
-      set({ screen: 'home', match: null, practiceOpen: false, cast: null, passage: null });
+      // No career yet (practice from the title screen): back to the title.
+      set({ screen: useCareer.getState().begun ? 'home' : 'title', match: null, practiceOpen: false, cast: null, passage: null });
     },
     startPractice: () => {
       const s = get();
@@ -515,7 +521,7 @@ export const useGame = create<GameState>((set, get) => {
         return;
       }
       const opp = makeClub(clubDef(fx.opp), club.tier, club);
-      const plan = planMatch(newSeed(), club, opp, fx.home);
+      const plan = (useCareer.getState().tutorial ? tutorialPlan : planMatch)(newSeed(), club, opp, fx.home);
       set({
         club,
         screen: 'prematch',
@@ -523,9 +529,22 @@ export const useGame = create<GameState>((set, get) => {
         kits: { mine: club.kit, opp: plan.opp.kit, oppKeeper: plan.opp.keeperKit },
       });
     },
+    openTitle: () => {
+      resetLive();
+      live.play = null;
+      set({ screen: 'title', match: null, practiceOpen: false, cast: null, passage: null });
+    },
+    pickPub: () => set({ screen: 'pubs' }),
+    startCareer: (pub) => {
+      useCareer.getState().begin(pub);
+      const club = careerClub();
+      set({ club, league: club.tier, hubTab: 'home' });
+      get().newMatch();
+    },
     openHub: (hubTab) => {
       resetLive();
-      set({ screen: 'home', hubTab, match: null, practiceOpen: false, cast: null, passage: null });
+      const club = careerClub();
+      set({ screen: 'home', hubTab, club, league: club.tier, match: null, practiceOpen: false, cast: null, passage: null });
     },
     nextSeason: () => {
       useCareer.getState().startNextSeason();
@@ -650,6 +669,7 @@ export const useGame = create<GameState>((set, get) => {
           passes: outcomes.reduce((a, o) => a + o.passes, 0),
           rating: rating.rating,
         });
+        if (plan.tutorial) useCareer.getState().finishTutorial();
       }
       set({ match: { ...s.match, idx, gains }, screen: done ? 'fulltime' : 'interlude', phase: 'aim', record: null, banner: null });
     },
