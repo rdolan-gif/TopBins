@@ -137,9 +137,31 @@ function wrap(g: CanvasRenderingContext2D, text: string, x: number, y: number, m
   g.fillText(line, x, y);
 }
 
+type Downloads = { save: (r: { filename: string; data: Blob }) => Promise<{ status: string }> };
+
+/** In the claude.ai viewer, files are saved through its `downloads` capability (null elsewhere). */
+async function viewerDownloads(): Promise<Downloads | null> {
+  const c = (window as unknown as { claude?: { use: (n: string) => Promise<unknown> } }).claude;
+  if (!c?.use) return null;
+  const t = new Promise<null>((res) => setTimeout(() => res(null), 4000));
+  return ((await Promise.race([c.use('downloads'), t])) as Downloads | null) ?? null;
+}
+
 async function share(card: CareerCard): Promise<string> {
   const blob = await cardImage(card);
   if (!blob) return 'Could not make the image';
+  const dl = await viewerDownloads();
+  if (dl) {
+    try {
+      const r = await dl.save({ filename: 'top-bins-career.png', data: blob });
+      return r.status === 'saved' ? 'Saved the card' : 'Sent';
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      if (code === 'declined') return '';
+      if (code === 'host_unavailable') return 'Open this in a browser to save the card';
+      return 'Could not save the card here';
+    }
+  }
   const file = new File([blob], 'top-bins-career.png', { type: 'image/png' });
   try {
     const nav = navigator as Navigator & { canShare?: (d: unknown) => boolean };
@@ -150,6 +172,7 @@ async function share(card: CareerCard): Promise<string> {
   } catch {
     /* fall back to a download */
   }
+  // Running outside the viewer (the dev server): a plain download.
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'top-bins-career.png';
