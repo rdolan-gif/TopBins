@@ -12,6 +12,7 @@ import { celebState } from './Celebration';
 import type { Player } from '../sim/passage';
 import { buildCharacter, disposeRig, resetPose, Rig } from './character';
 import { ballTexture } from './textures';
+import { SKILL_TIME } from '../sim/play';
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -281,6 +282,72 @@ function poseRun(r: Rig, u: number, kickPhase: number) {
   r.hips.position.y = r.hipY - L(0.035 - Math.abs(Math.cos(ph)) * 0.055, 0.06, k);
 }
 
+/** A skill move on top of the run: what you see matches the name that comes up. t in seconds. */
+function poseSkill(r: Rig, name: string, t: number, side: number) {
+  const k = Math.min(1, t / SKILL_TIME);
+  const bell = Math.sin(Math.PI * k);
+  switch (name) {
+    case 'BODY FEINT!': {
+      // Drop the shoulder one way, go the other.
+      const lean = k < 0.5 ? -side * 0.7 * Math.sin((Math.PI * k) / 0.5) : side * 0.4 * Math.sin((Math.PI * (k - 0.5)) / 0.5);
+      r.torso.rotation.z = lean;
+      r.hips.rotation.z = -lean * 0.5;
+      // The step that sells it.
+      (side > 0 ? r.legR : r.legL).rotation.z = -lean * 0.8;
+      r.head.rotation.z = lean * 0.4;
+      r.armL.rotation.z = 0.6 + lean;
+      r.armR.rotation.z = -0.6 + lean;
+      r.legL.rotation.x *= 0.4;
+      r.legR.rotation.x *= 0.4;
+      break;
+    }
+    case 'STEP-OVER!': {
+      // The leg circles round the front of the ball.
+      const a = Math.min(1, k / 0.6) * Math.PI * 2;
+      const leg = side > 0 ? r.legL : r.legR;
+      leg.rotation.x = -0.5 * Math.sin(a) - 0.2;
+      leg.rotation.z = -side * 0.55 * Math.sin(a / 2);
+      (side > 0 ? r.kneeL : r.kneeR).rotation.x = 0.7 * Math.sin(a / 2);
+      r.torso.rotation.z = side * 0.25 * bell;
+      r.armL.rotation.z = 0.7;
+      r.armR.rotation.z = -0.7;
+      break;
+    }
+    case 'DRAG-BACK!': {
+      // Sole on the ball, rolled back, then turned away.
+      const pull = Math.min(1, k / 0.45);
+      r.legR.rotation.x = k < 0.45 ? -0.7 + pull * 0.9 : 0.2 * (1 - k);
+      r.kneeR.rotation.x = k < 0.45 ? 0.2 : 0.6;
+      r.ankleR.rotation.x = -0.5 * bell;
+      r.torso.rotation.x = -0.15 * bell;
+      r.root.rotation.y += side * 0.9 * Math.max(0, (k - 0.45) / 0.55);
+      break;
+    }
+    case 'ROULETTE!':
+      // A full spin over the ball.
+      r.root.rotation.y += -side * Math.PI * 2 * (k * k * (3 - 2 * k));
+      r.armL.rotation.z = 0.9;
+      r.armR.rotation.z = -0.9;
+      r.legL.rotation.x *= 0.3;
+      r.legR.rotation.x *= 0.3;
+      break;
+    case 'ELASTICO!': {
+      // Outside of the foot out, inside of the foot snapped back.
+      const flick = k < 0.35 ? k / 0.35 : 1 - (k - 0.35) / 0.65;
+      r.legR.rotation.z = -side * 0.6 * flick;
+      r.legR.rotation.x = -0.35;
+      r.kneeR.rotation.x = 0.3;
+      r.torso.rotation.z = side * 0.2 * flick;
+      break;
+    }
+    case 'NUTMEG!':
+      // A little poke and a hop after it.
+      r.legR.rotation.x = k < 0.25 ? -0.9 * (k / 0.25) : -0.9 * (1 - (k - 0.25) / 0.75);
+      r.hips.position.y += 0.06 * bell;
+      break;
+  }
+}
+
 function poseStrike(r: Rig, ft: number) {
   // ft: seconds after contact. The thigh drives through first, the knee snaps straight a beat later.
   const a = smooth(clamp01(ft / 0.16));
@@ -346,7 +413,7 @@ export function Taker() {
       const from = new THREE.Vector3(d.x, 0, d.z).addScaledVector(fv, -0.6);
       pos = from.lerp(start, k);
       face = new THREE.Vector3(B.x - d.x, 0, B.z - d.z).normalize();
-      poseRun(rig, (live.dribbleT * 1.6) % 1, 0);
+      poseRun(rig, (live.dribbleT * 0.7) % 1, 0);
     } else if (s.phase === 'aim' || s.phase === 'power') {
       poseSet(rig, live.clock, s.phase === 'power' ? 1 : 0);
     } else if (s.phase === 'runup') {
@@ -1024,13 +1091,15 @@ export function PlayView() {
       if (p.state === 'kick') poseStrike(r, p.stateT);
       else if (p.state === 'tackle') poseTackle(r);
       else if (sp > 0.6 || p.state === 'dribble') {
-        if (!frozen) e.stride = (e.stride + (sp * dt) / 2.1) % 1;
+        // A believable cadence: about two strides a second flat out, a jog with the ball.
+        if (!frozen) e.stride = (e.stride + (Math.max(sp, 1.5) * dt) / 8) % 1;
         poseRun(r, e.stride, 0);
       } else poseIdle(r, (frozen ? play.t : live.clock) + p.id, p.side === 'us' ? 0.4 : 1);
       if (p.state === 'beaten') r.root.rotation.z = Math.sin(p.stateT * 9) * 0.12;
       else r.root.rotation.z = 0;
       r.root.position.set(p.x, 0, p.z);
       r.root.rotation.y = p.face;
+      if (p.skill) poseSkill(r, p.skill.name, p.skill.t, p.skill.side);
       r.view?.update();
       e.blob.position.set(p.x, 0.015, p.z);
     }

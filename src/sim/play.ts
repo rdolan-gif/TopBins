@@ -10,7 +10,7 @@ import { BALL_R, DT } from './constants';
 import { clamp, copy, DEG, norm, rng, v3, V3 } from './math';
 import { base, keeperFor, toDrag } from './moments';
 import { newWorld, PassageStart, pickCast, Player } from './passage';
-import { Launch, Mover, ShotSetup, SKILLS, yawDir } from './shot';
+import { Launch, Mover, ShotSetup, yawDir } from './shot';
 
 export type PlayerState = 'idle' | 'run' | 'dribble' | 'kick' | 'tackle' | 'beaten';
 
@@ -32,7 +32,18 @@ export interface PlayPlayer {
   tz: number;
   retarget: number; // seconds until he picks a new run
   speed: number; // how fast he wants to go
+  role?: RunRole; // ours off the ball: the run he's making
+  skill?: { name: string; t: number; side: number }; // on the ball: a skill move in progress
+  wins?: boolean; // a defender who's going to win his challenge on this carry
 }
+
+/** The runs teammates make (DESIGN.md section 3): in behind the line, holding the width, overlapping
+ * the man on the ball, or showing short for it. */
+export type RunRole = 'behind' | 'width' | 'overlap' | 'support';
+
+/** Skill moves, each with its own animation (and the ball moving with it). */
+export const SKILL_MOVES = ['BODY FEINT!', 'STEP-OVER!', 'DRAG-BACK!', 'ROULETTE!', 'ELASTICO!', 'NUTMEG!'];
+export const SKILL_TIME = 0.7;
 
 export type PlayMode = 'carry' | 'decide' | 'flight' | 'over';
 
@@ -72,7 +83,8 @@ export const PITCH = { halfW: 33.5, maxZ: 52 };
 const ATTACK_SPRINT = 6.6;
 const ATTACK_JOG = 3.6;
 const CARRY = 0.75; // seconds of dribbling after a reception before it's your call
-const MAX_T = 45; // the move breaks down if it goes on this long
+const CARRY_SPEED = 3.6; // a jog with the ball, so it's easy to read
+const MAX_T = 600; // a safety net only: a move ends on a turnover, the ball going out or a shot
 
 const dist = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax - bx, az - bz);
 export const byId = (st: PlayState, id: number) => st.players.find((p) => p.id === id)!;
@@ -130,25 +142,72 @@ export function newPlay(start: PassageStart, seed: number, squad: Player[], carr
   };
   // Everyone faces the play.
   for (const p of players) p.face = Math.atan2(c.x - p.x, c.z - 0.5 - p.z);
+  assignRoles(st);
   return st;
 }
 
 // ---------------------------------------------------------------------------
 // Thinking
 
-/** Where an attacker should run: space, an open lane from the ball, forward, not on top of a teammate. */
+/** Hand out the runs: whoever's nearest goal goes in behind, the widest holds the width (or overlaps
+ * if he's behind the ball), the nearest shows short for it. Called when the ball changes hands. */
+function assignRoles(st: PlayState) {
+  const c = carrier(st);
+  const ref = c ?? { x: st.ball.p.x, z: st.ball.p.z };
+  const mates = st.players.filter((p) => p.side === 'us' && p.id !== st.owner);
+  if (!mates.length) return;
+  const left = new Set(mates);
+  const take = (score: (p: PlayPlayer) => number, role: RunRole) => {
+    let best: PlayPlayer | null = null;
+    for (const p of left) if (!best || score(p) < score(best)) best = p;
+    if (best) {
+      best.role = role;
+      best.retarget = 0;
+      left.delete(best);
+    }
+  };
+  take((p) => p.z, 'behind');
+  take((p) => -Math.abs(p.x - ref.x), Math.abs(ref.x) > 14 ? 'width' : 'overlap');
+  take((p) => dist(p.x, p.z, ref.x, ref.z), 'support');
+  for (const p of left) p.role = 'width';
+}
+
+/** Where an attacker should run, by his role, scored for space and an open lane from the ball. */
 function pickRun(st: PlayState, p: PlayPlayer) {
   const them = st.players.filter((q) => q.side !== 'us');
+  const outfield = them.filter((q) => q.side === 'them');
   const mates = st.players.filter((q) => q.side === 'us' && q.id !== p.id);
-  const bx = st.ball.p.x;
-  const bz = st.ball.p.z;
+  const c = carrier(st);
+  const bx = c ? c.x : st.ball.p.x;
+  const bz = c ? c.z : st.ball.p.z;
+  // Their last line (the deepest outfield man) and which side we're attacking down.
+  const line = Math.min(...outfield.map((q) => q.z), bz);
+  const side = Math.sign(p.x - bx || p.x || 1);
+  const role = p.role ?? 'support';
   let best = { x: p.x, z: p.z, s: -Infinity };
-  for (let i = 0; i < 12; i++) {
-    const x = clamp(p.x + (st.r() * 2 - 1) * 9, -29, 29);
-    const z = clamp(p.z - 2 - st.r() * 9, 7, 46);
+  for (let i = 0; i < 14; i++) {
+    let x: number;
+    let z: number;
+    if (role === 'behind') {
+      // On the shoulder of the last man, then beyond him, in a channel.
+      x = clamp(bx * 0.4 + (st.r() * 2 - 1) * 12, -16, 16);
+      z = clamp(line - 2 - st.r() * 6, 6, bz - 2);
+    } else if (role === 'width') {
+      x = side * (21 + st.r() * 6);
+      z = clamp(bz - 3 - st.r() * 9, 7, 46);
+    } else if (role === 'overlap') {
+      // Round the outside of the man on the ball and on past him.
+      x = clamp(bx + side * (7 + st.r() * 6), -28, 28);
+      z = clamp(bz - 6 - st.r() * 8, 7, 46);
+    } else {
+      // Show for it: a short angle off the ball, a pass away.
+      const a = (st.r() * 2 - 1) * 1.6;
+      const r = 7 + st.r() * 5;
+      x = clamp(bx + Math.sin(a) * r, -29, 29);
+      z = clamp(bz - Math.cos(a) * r * 0.6 + 2, 7, 48);
+    }
     const space = Math.min(8, ...them.map((q) => dist(x, z, q.x, q.z)));
     const spread = Math.min(8, ...mates.map((q) => dist(x, z, q.tx, q.tz)));
-    // How close any defender is to the straight line from the ball.
     let lane = 5;
     for (const q of them) {
       const dx = x - bx;
@@ -157,14 +216,14 @@ function pickRun(st: PlayState, p: PlayPlayer) {
       const u = clamp(((q.x - bx) * dx + (q.z - bz) * dz) / l2, 0, 1);
       lane = Math.min(lane, dist(q.x, q.z, bx + dx * u, bz + dz * u));
     }
-    const fromBall = dist(x, z, bx, bz);
-    const s = space + lane * 0.8 + spread * 0.5 + (p.z - z) * 0.25 - Math.abs(fromBall - 13) * 0.12 - (z < 10 ? 3 : 0);
+    const s = space + lane * 0.9 + spread * 0.6 + (role === 'behind' ? (bz - z) * 0.2 : 0);
     if (s > best.s) best = { x, z, s };
   }
   p.tx = best.x;
   p.tz = best.z;
-  p.speed = dist(p.x, p.z, best.x, best.z) > 4 ? ATTACK_SPRINT : ATTACK_JOG;
-  p.retarget = 1.1 + st.r() * 0.9;
+  // In behind and overlapping are sprints; holding width and showing are a jog until it's on.
+  p.speed = role === 'behind' || role === 'overlap' ? ATTACK_SPRINT : dist(p.x, p.z, best.x, best.z) > 5 ? ATTACK_SPRINT - 1 : ATTACK_JOG;
+  p.retarget = 1.2 + st.r() * 1;
 }
 
 /** The ball's path over the next few seconds (sampled), for receivers and interceptors. */
@@ -260,7 +319,15 @@ function think(st: PlayState, dt: number) {
     if (presser && press < 6) dx += Math.sign(c.x - presser.x || 1) * 0.6;
     c.tx = clamp(c.x + dx * 4, -29, 29);
     c.tz = clamp(c.z - 4, 7, 50);
-    c.speed = 5;
+    c.speed = CARRY_SPEED;
+    // Mid-skill he shifts the ball and goes the other way.
+    if (c.skill) {
+      const f = { x: Math.sin(c.face), z: Math.cos(c.face) };
+      const k = c.skill.t / SKILL_TIME;
+      c.speed = k < 0.5 ? 1.2 : CARRY_SPEED + 1.5;
+      c.tx = clamp(c.x + f.z * c.skill.side * 3 + f.x * 2, -29, 29);
+      c.tz = clamp(c.z - f.x * c.skill.side * 3 + f.z * 2, 7, 50);
+    }
   }
 }
 
@@ -313,6 +380,33 @@ function end(st: PlayState, label: string, reason: NonNullable<PlayState['ended'
   st.events.push({ t: st.t, type, id, text: label });
 }
 
+/** Where the ball is during a skill move, in his frame (forward, right), t seconds in. */
+export function skillBall(name: string, t: number, side: number): { fwd: number; right: number } {
+  const k = Math.min(1, t / SKILL_TIME);
+  const ease = k * k * (3 - 2 * k);
+  switch (name) {
+    case 'DRAG-BACK!':
+      // Sole on it, rolled back under him, then pushed away to the side.
+      return k < 0.45 ? { fwd: 0.55 - (k / 0.45) * 0.75, right: 0 } : { fwd: -0.2 + (k - 0.45) * 1.2, right: side * (k - 0.45) * 1.6 };
+    case 'ROULETTE!': {
+      // Round him in a circle as he spins.
+      const a = side * Math.PI * ease;
+      return { fwd: Math.cos(a) * 0.55, right: Math.sin(a) * 0.55 };
+    }
+    case 'ELASTICO!':
+      // Out one way, snapped back the other.
+      return { fwd: 0.5, right: k < 0.35 ? -side * 0.45 * (k / 0.35) : -side * 0.45 + side * 1.4 * ((k - 0.35) / 0.65) };
+    case 'NUTMEG!':
+      // Through his legs and collected beyond.
+      return { fwd: 0.55 + Math.sin(Math.PI * k) * 1.6, right: 0 };
+    case 'STEP-OVER!':
+    case 'BODY FEINT!':
+    default:
+      // The ball stays put while he sells it, then goes the other way.
+      return { fwd: 0.55, right: k > 0.55 ? side * (k - 0.55) * 1.4 : 0 };
+  }
+}
+
 /** A pass found its man. */
 function receive(st: PlayState, p: PlayPlayer) {
   const sp = Math.hypot(st.ball.v.x, st.ball.v.z);
@@ -327,6 +421,9 @@ function receive(st: PlayState, p: PlayPlayer) {
   st.hunter = -1;
   st.mode = 'carry';
   st.carryT = CARRY;
+  for (const q of st.players) q.wins = undefined;
+  p.skill = undefined;
+  assignRoles(st);
   st.knuckle = null;
   p.state = 'dribble';
   p.stateT = 0;
@@ -343,31 +440,46 @@ export function stepPlay(st: PlayState, dt: number) {
 
   const c = carrier(st);
   if (c) {
-    // At his feet, a stride ahead.
+    // At his feet, a stride ahead (or wherever the skill move has put it).
     const f = { x: Math.sin(c.face), z: Math.cos(c.face) };
-    st.ball.p = v3(c.x + f.x * 0.55, BALL_R, c.z + f.z * 0.55);
+    const o = c.skill ? skillBall(c.skill.name, c.skill.t, c.skill.side) : { fwd: 0.55, right: 0 };
+    st.ball.p = v3(c.x + f.x * o.fwd + f.z * o.right, BALL_R, c.z + f.z * o.fwd - f.x * o.right);
     st.ball.v = v3(c.vx, 0, c.vz);
     st.ball.w = v3();
     if (c.side === 'us') {
       c.state = 'dribble';
-      // Someone gets to him while he's carrying it: beat him with a skill, or lose it.
+      if (c.skill) {
+        c.skill.t += dt;
+        if (c.skill.t >= SKILL_TIME) c.skill = undefined;
+      }
+      // A defender closing him down: he either reads it and wins the ball, or gets done by a skill
+      // move that plays out as he arrives.
       for (const q of st.players) {
-        if (q.side !== 'them' || q.state === 'beaten' || dist(q.x, q.z, c.x, c.z) > 0.9) continue;
-        const keep = 0.58 + 0.3 * (st.composure / 100) - 0.15 * st.L;
-        if (st.r() < keep) {
-          q.state = 'beaten';
-          q.stateT = 0;
-          q.vx = -q.vx * 0.3;
-          q.vz = -q.vz * 0.3;
-          st.events.push({ t: st.t, type: 'skill', id: c.id, text: SKILLS[Math.floor(st.r() * SKILLS.length)] });
-        } else {
+        if (q.side !== 'them' || q.state === 'beaten') continue;
+        const d = dist(q.x, q.z, c.x, c.z);
+        if (d < 1.8 && q.wins === undefined && !c.skill) {
+          const keep = 0.68 + 0.26 * (st.composure / 100) - 0.12 * st.L;
+          q.wins = st.r() >= keep;
+          if (!q.wins) {
+            const name = SKILL_MOVES[Math.floor(st.r() * SKILL_MOVES.length)];
+            // Go away from him.
+            const side = Math.sign((q.x - c.x) * Math.cos(c.face) - (q.z - c.z) * Math.sin(c.face)) || 1;
+            c.skill = { name, t: 0, side: -side };
+            q.state = 'beaten';
+            q.stateT = 0;
+            q.vx = -q.vx * 0.3;
+            q.vz = -q.vz * 0.3;
+            st.events.push({ t: st.t, type: 'skill', id: c.id, text: name });
+          }
+        }
+        if (q.wins && d < 0.9) {
           q.state = 'tackle';
           q.stateT = 0;
           end(st, 'TACKLED', 'turnover', 'tackle', q.id);
           return;
         }
       }
-      st.carryT -= dt;
+      if (!c.skill) st.carryT -= dt;
       if (st.carryT <= 0) {
         st.mode = 'decide';
         c.vx *= 0.3;
@@ -418,6 +530,12 @@ export function stepPlay(st: PlayState, dt: number) {
       if (p.side === 'us' && (!mate || dist(p.x, p.z, b.x, b.z) < dist(mate.x, mate.z, b.x, b.z))) mate = p;
       if (p.side === 'them' && p.state !== 'beaten' && (!foe || dist(p.x, p.z, b.x, b.z) < dist(foe.x, foe.z, b.x, b.z))) foe = p;
     }
+    // Everyone else gets into a position to take it from him.
+    for (const p of st.players)
+      if (p.side === 'us' && p !== mate && p.role !== 'support') {
+        p.role = 'support';
+        p.retarget = 0;
+      }
     if (mate) {
       mate.tx = b.x + st.ball.v.x * 0.4;
       mate.tz = b.z + st.ball.v.z * 0.4;
