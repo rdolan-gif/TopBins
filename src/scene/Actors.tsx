@@ -1019,12 +1019,14 @@ export function PlayView() {
       r.root.visible = !(s.phase === 'contact' && p.id === play.owner);
       resetPose(r);
       const sp = Math.hypot(p.vx, p.vz);
+      // While you decide, the match is a freeze-frame: everyone holds their pose mid-stride.
+      const frozen = play.mode === 'decide';
       if (p.state === 'kick') poseStrike(r, p.stateT);
       else if (p.state === 'tackle') poseTackle(r);
       else if (sp > 0.6 || p.state === 'dribble') {
-        e.stride = (e.stride + (sp * dt) / 2.1) % 1;
+        if (!frozen) e.stride = (e.stride + (sp * dt) / 2.1) % 1;
         poseRun(r, e.stride, 0);
-      } else poseIdle(r, live.clock + p.id, p.side === 'us' ? 0.4 : 1);
+      } else poseIdle(r, (frozen ? play.t : live.clock) + p.id, p.side === 'us' ? 0.4 : 1);
       if (p.state === 'beaten') r.root.rotation.z = Math.sin(p.stateT * 9) * 0.12;
       else r.root.rotation.z = 0;
       r.root.position.set(p.x, 0, p.z);
@@ -1041,7 +1043,7 @@ export function PlayView() {
     // The ball, rolling with its pace.
     const b = play.ball;
     ball.position.set(b.p.x, b.p.y, b.p.z);
-    const v = Math.hypot(b.v.x, b.v.z);
+    const v = play.mode === 'decide' ? 0 : Math.hypot(b.v.x, b.v.z);
     if (v > 0.05) {
       tmpV.set(b.v.z / v, 0, -b.v.x / v);
       tmpQ.setFromAxisAngle(tmpV, (v * dt) / BALL_R);

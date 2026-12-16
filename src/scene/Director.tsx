@@ -6,7 +6,7 @@ import { DRIBBLE, live, RUNUP } from '../game/live';
 import { CELEBRATE_SECONDS, celebrationCamera, celebState } from './Celebration';
 import { ballAt } from '../game/playback';
 import { yawDir } from '../sim/shot';
-import { carrier, stepPlay } from '../sim/play';
+import { stepPlay } from '../sim/play';
 import { HUB_CAM, HUB_LOOK } from './HubPlayer';
 import { useGame } from '../game/store';
 
@@ -389,32 +389,32 @@ export function CameraRig() {
     }
 
     if (live.play && !s.record && (s.phase === 'live' || s.phase === 'aim') && s.screen === 'play') {
-      // Open play: one camera, high behind the play, looking up the pitch, following the ball.
+      // Open play: anchored on the ball, behind it, looking up the pitch at the goal.
       const play = live.play;
-      const c = carrier(play);
-      const fx = c ? c.x : play.ball.p.x;
-      const fz = c ? c.z : play.ball.p.z;
-      const gx = -fx * 0.45;
-      const gz = -fz;
-      const gl = Math.hypot(gx, gz) || 1;
-      const dx = gx / gl;
-      const dz = gz / gl;
-      // Frame the ball and the runs ahead of it.
-      let ax = 0;
-      let az = 0;
-      let n = 0;
-      for (const p of play.players)
-        if (p.side === 'us' && p.id !== play.owner && p.z < fz + 4) {
-          ax += p.x;
-          az += p.z;
-          n++;
-        }
-      const lx = n ? fx * 0.55 + (ax / n) * 0.45 : fx + dx * 7;
-      const lz = n ? fz * 0.55 + (az / n) * 0.45 : fz + dz * 7;
-      tmpPos.set(fx - dx * 11, 15, fz - dz * 11);
-      tmpLook.set(lx, 0, lz);
-      fov = 55;
-      follow = 2.2;
+      const b = play.ball.p;
+      const d = Math.hypot(b.x, b.z) || 1;
+      if (s.phase === 'aim' && s.setup.cone) {
+        // A shooting position: the free-kick view, the goal and the whole cone in front of you.
+        const dx = -b.x / d;
+        const dz = -b.z / d;
+        tmpPos.set(b.x - dx * 7.5, 9.5, b.z - dz * 7.5);
+        tmpLook.set(b.x + dx * d * 0.45, 0, b.z + dz * d * 0.45);
+        const D = Math.hypot(tmpLook.x - tmpPos.x, tmpLook.y - tmpPos.y, tmpLook.z - tmpPos.z);
+        const hf = 2 * Math.atan(8.5 / D);
+        fov = THREE.MathUtils.clamp(2 * Math.atan(Math.tan(hf / 2) / Math.max(aspect, 0.3)) * THREE.MathUtils.RAD2DEG, 42, 72);
+        follow = 5;
+      } else {
+        // Passing, and the ball moving: high behind the ball, up the pitch.
+        const gx = -b.x * 0.35;
+        const gz = -b.z;
+        const gl = Math.hypot(gx, gz) || 1;
+        const dx = gx / gl;
+        const dz = gz / gl;
+        tmpPos.set(b.x - dx * 9, 13, b.z - dz * 9);
+        tmpLook.set(b.x + dx * 9, 0, b.z + dz * 9);
+        fov = 56;
+        follow = s.phase === 'aim' ? 5 : 3.2;
+      }
     }
     if (s.screen === 'home' && s.hubTab === 'home') {
       // The hub: you, centre stage, with a gentle drift so it feels alive.

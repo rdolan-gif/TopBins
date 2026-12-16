@@ -52,7 +52,7 @@ while (true) {
           return Math.atan2(st.toGoal.x * dd.z - st.toGoal.z * dd.x, st.toGoal.x * dd.x + st.toGoal.z * dd.z);
         };
         const b = st.ball;
-        if (Math.hypot(b.x, b.z) < 24) s.releaseAim(yawTo(b.x > 0 ? -2.3 : 2.3, 0), 0.78);
+        if (st.cone) s.releaseAim(yawTo(b.x > 0 ? -2.3 : 2.3, 0), 0.78);
         else {
           const them = play.players.filter((p) => p.side !== 'us');
           const mates = play.players.filter((p) => p.side === 'us' && p.id !== play.owner);

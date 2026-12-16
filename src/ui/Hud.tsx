@@ -254,8 +254,11 @@ function GestureLayer() {
           const dy = e.clientY - d.y;
           const l = Math.hypot(dx, dy);
           if (l < 14) return;
-          const yaw = pullToYaw(dx, dy, layer.current!);
+          let yaw = pullToYaw(dx, dy, layer.current!);
           if (yaw === null) return;
+          // In a shooting position the arrow stops at the edges of the cone.
+          const cone = s.setup.cone;
+          if (cone) yaw = Math.max(cone[0], Math.min(cone[1], yaw));
           live.pulling = true;
           live.pullYaw = yaw;
           live.pullPower = Math.max(0, Math.min(1, (l - 14) / (0.3 * window.innerHeight)));

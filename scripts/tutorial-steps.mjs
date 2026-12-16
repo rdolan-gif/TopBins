@@ -39,7 +39,7 @@ export async function playTutorial(page, out) {
             return Math.atan2(st.toGoal.x * dd.z - st.toGoal.z * dd.x, st.toGoal.x * dd.x + st.toGoal.z * dd.z);
           };
           const play = live.play;
-          if (!play || Math.hypot(b.x, b.z) < 24) return s.releaseAim(yawTo(b.x > 0 ? -3 : 3, 0), 0.78);
+          if (!play || st.cone) return s.releaseAim(yawTo(b.x > 0 ? -3 : 3, 0), 0.78);
           const them = play.players.filter((p) => p.side !== 'us');
           const mates = play.players.filter((p) => p.side === 'us' && p.id !== play.owner);
           const room = (p) => Math.min(...them.map((q) => Math.hypot(q.x - p.x, q.z - p.z))) - p.z * 0.15;

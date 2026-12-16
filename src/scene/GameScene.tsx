@@ -5,7 +5,7 @@ import { AdaptiveDpr, CameraRig, Director } from './Director';
 import { Goal } from './Goal';
 import { HubPlayer } from './HubPlayer';
 import { Stadium } from './Stadium';
-import { DrillProps, SetPieceGuides } from './Training';
+import { DrillProps, SetPieceGuides, ShotCone } from './Training';
 
 export function GameScene() {
   return (
@@ -17,6 +17,7 @@ export function GameScene() {
       <Goal />
       <DrillProps />
       <SetPieceGuides />
+      <ShotCone />
       <Wall />
       <Keeper />
       <Taker />

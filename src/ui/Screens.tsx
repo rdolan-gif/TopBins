@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { audio } from '../game/audio';
 import type { TeamKit } from '../game/look';
 import { pubTown } from '../sim/places';
@@ -319,7 +319,7 @@ function Scoreboard({ minute }: { minute: number }) {
       <span className={`code ${away === plan.you ? 'you' : ''}`} style={{ borderColor: away.kit.primary }}>
         {away.short}
       </span>
-      <span className="minute">{minute >= 90 ? 'FT' : minute === 0 ? 'KO' : `${minute}'`}</span>
+      {minute >= 90 && <span className="minute">FT</span>}
     </div>
   );
 }
@@ -327,56 +327,63 @@ function Scoreboard({ minute }: { minute: number }) {
 function Interlude() {
   const match = useGame((s) => s.match)!;
   const st = useGame.getState();
-  const next = match.plan.moments[match.idx];
+  const { plan, outcomes } = match;
+  const next = plan.moments[match.idx];
   const target = next ? next.minute : 90;
-  const [minute, setMinute] = useState(match.shownMinute);
-  const lastGoals = useRef(scoreAt(match.plan, match.outcomes, match.shownMinute).score);
+  // No clock: the score as it stands going into your next chance, and what's happened since the last.
+  const prevMin = match.idx ? plan.moments[match.idx - 1].minute : 0;
+  const before = scoreAt(plan, outcomes, prevMin).score;
+  const now = scoreAt(plan, outcomes, target).score;
+  const theyScored = now.opp > before.opp;
   useEffect(() => {
-    // Run the clock quickly up to your next moment.
-    const startM = match.shownMinute;
-    const span = Math.max(0, target - startM);
-    const dur = Math.min(3, Math.max(0.9, span / 28)) * 1000;
-    const t0 = performance.now();
-    let raf = 0;
-    const loop = () => {
-      const k = Math.min(1, (performance.now() - t0) / dur);
-      const m = Math.round(startM + span * k);
-      setMinute(m);
-      const sc = scoreAt(match.plan, match.outcomes, m).score;
-      if (sc.you > lastGoals.current.you) audio.roar(0.4);
-      if (sc.opp > lastGoals.current.opp) audio.groan(0.7);
-      lastGoals.current = sc;
-      if (k < 1) raf = requestAnimationFrame(loop);
-      else st.setShownMinute(target);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    if (theyScored) audio.groan(0.7);
+    st.setShownMinute(target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [match.idx]);
-  const { ticker } = scoreAt(match.plan, match.outcomes, minute);
-  const arrived = minute >= target;
+  const opp = plan.opp.name;
+  const story = theyScored
+    ? now.opp > now.you
+      ? match.idx === 0
+        ? `${opp} have taken an early lead.`
+        : now.opp - now.you === 1 && now.you > 0
+          ? `${opp} have gone back in front.`
+          : `${opp} have scored. You're behind.`
+      : now.opp === now.you
+        ? `${opp} have equalised.`
+        : `${opp} pull one back.`
+    : match.idx === 0
+      ? 'Kick-off. Your first chance is coming.'
+      : now.you > now.opp
+        ? 'You\u2019re ahead. Keep it going.'
+        : now.you === now.opp
+          ? 'All square.'
+          : 'Still behind. Time to respond.';
+  const totalOpp = plan.oppGoals.length;
+  const left = plan.moments.length - match.idx;
+  const toWin = totalOpp + 1 - now.you;
+  const toDraw = totalOpp - now.you;
+  const need =
+    toWin <= 0
+      ? 'The win is yours. Go for more.'
+      : `${toWin} more to win${toDraw > 0 ? `, ${toDraw} to draw` : toDraw === 0 ? ' (a draw as it stands)' : ''} · ${left} chance${left === 1 ? '' : 's'} left`;
   return (
     <div className="screen panel-screen">
       <div className="panel">
         <Fixture compact />
-        <Scoreboard minute={minute} />
-        <Pips plan={match.plan} outcomes={match.outcomes} idx={match.idx} />
-        <ul className="ticker">
-          {ticker.length === 0 && <li className="quiet">{minute === 0 ? 'Kick-off…' : 'Cagey start…'}</li>}
-          {[...ticker].reverse().map((t, i) => (
-            <li key={`${t.minute}-${i}-${t.text}`} className={t.kind}>
-              <span className="tm">{t.minute}'</span> {t.text}
-            </li>
-          ))}
-        </ul>
+        <Scoreboard minute={target} />
+        <Pips plan={plan} outcomes={outcomes} idx={match.idx} />
+        <div className={`story ${theyScored ? 'bad' : ''}`}>{story}</div>
+        <div className="story-need">{need}</div>
         {next && (
-          <div className={`next-moment ${arrived ? 'ready' : ''}`}>
-            <div className="nm-min">{next.minute}'</div>
+          <div className="next-moment ready">
+            <div className="nm-min">
+              {match.idx + 1}/{plan.moments.length}
+            </div>
             <div className="nm-text">
               <div className="nm-k">{next.mate ? `Taken by #${next.mate.number} ${next.mate.name}` : isMove(next.start) ? 'Attack · pass and shoot' : 'Your set piece'}</div>
               <div className="nm-type">{START_NAMES[next.start]}</div>
             </div>
-            <button className="btn go" disabled={!arrived} onClick={() => (audio.unlock(), st.playMoment())}>
+            <button className="btn go" onClick={() => (audio.unlock(), st.playMoment())}>
               Play ▸
             </button>
           </div>
@@ -453,7 +460,7 @@ function Fulltime() {
             .filter((t) => t.kind !== 'chance')
             .map((t, i) => (
               <li key={i} className={t.kind}>
-                <span className="tm">{t.minute}'</span> {t.text}
+                {t.text}
               </li>
             ))}
         </ul>

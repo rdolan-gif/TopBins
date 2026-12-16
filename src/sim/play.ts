@@ -7,7 +7,7 @@
 
 import { BallState, Knuckle, stepBall } from './ball';
 import { BALL_R, DT } from './constants';
-import { clamp, copy, norm, rng, v3, V3 } from './math';
+import { clamp, copy, DEG, norm, rng, v3, V3 } from './math';
 import { base, keeperFor, toDrag } from './moments';
 import { newWorld, PassageStart, pickCast, Player } from './passage';
 import { Launch, Mover, ShotSetup, SKILLS, yawDir } from './shot';
@@ -393,7 +393,8 @@ export function stepPlay(st: PlayState, dt: number) {
   for (const p of st.players) {
     if (p.id === st.lastKicker && fresh) continue;
     const d = dist(p.x, p.z, b.x, b.z);
-    if (p.side === 'us' && d < 1.25 && b.y < 1.6 && v < 20) {
+    // A soft ball is easy to gather from a stride away; a zipped one has to come right to him.
+    if (p.side === 'us' && d < (v < 12 ? 1.6 : 1.3) && b.y < 1.6 && v < 22) {
       receive(st, p);
       return;
     }
@@ -408,16 +409,26 @@ export function stepPlay(st: PlayState, dt: number) {
       return;
     }
   }
-  // A dead ball: whoever's nearest goes for it.
-  if (v < 0.6) {
-    let best: PlayPlayer | null = null;
-    for (const p of st.players) if (p.side !== 'gk' && (!best || dist(p.x, p.z, b.x, b.z) < dist(best.x, best.z, b.x, b.z))) best = p;
-    if (best) {
-      best.tx = b.x;
-      best.tz = b.z;
-      best.speed = 6;
-      if (best.side === 'us') st.intended = best.id;
-      else st.hunter = best.id;
+  // A ball dying on the grass: our nearest man goes and gets it (and their nearest, a beat slower).
+  if (v < 3 && b.y < 0.5) {
+    let mate: PlayPlayer | null = null;
+    let foe: PlayPlayer | null = null;
+    for (const p of st.players) {
+      if (p.side === 'gk') continue;
+      if (p.side === 'us' && (!mate || dist(p.x, p.z, b.x, b.z) < dist(mate.x, mate.z, b.x, b.z))) mate = p;
+      if (p.side === 'them' && p.state !== 'beaten' && (!foe || dist(p.x, p.z, b.x, b.z) < dist(foe.x, foe.z, b.x, b.z))) foe = p;
+    }
+    if (mate) {
+      mate.tx = b.x + st.ball.v.x * 0.4;
+      mate.tz = b.z + st.ball.v.z * 0.4;
+      mate.speed = ATTACK_SPRINT + 0.8;
+      st.intended = mate.id;
+    }
+    if (foe && (!mate || dist(foe.x, foe.z, b.x, b.z) < dist(mate.x, mate.z, b.x, b.z) - 1)) {
+      foe.tx = b.x;
+      foe.tz = b.z;
+      foe.speed = 5.5;
+      st.hunter = foe.id;
     }
   }
   if (st.t > MAX_T) end(st, 'MOVE BROKE DOWN', 'timeout', 'out', -1);
@@ -426,10 +437,10 @@ export function stepPlay(st: PlayState, dt: number) {
 /** Teammates react to the ball as it travels: the one who can get there first goes to meet it (adjusting as it
  * curls or slows), a second man attacks it too, and if nobody can make it cleanly the nearest still chases. */
 function readBall(st: PlayState) {
-  const path = predictPath(st, 2.5);
+  const path = predictPath(st, 4);
   const us = st.players.filter((p) => p.side === 'us' && !(p.id === st.lastKicker && st.t - st.kickT < 0.5));
   const meets = us
-    .map((p) => ({ p, m: earliestMeet(p, path, ATTACK_SPRINT + 0.8, 20, 0.35) }))
+    .map((p) => ({ p, m: earliestMeet(p, path, ATTACK_SPRINT + 0.8, 22, 0.45) }))
     .filter((x) => x.m)
     .sort((a, b) => a.m!.t - b.m!.t);
   st.intended = -1;
@@ -442,7 +453,7 @@ function readBall(st: PlayState) {
   if (meets.length) {
     st.intended = meets[0].p.id;
     go(meets[0].p, meets[0].m!.x, meets[0].m!.z);
-    if (meets[1] && meets[1].m!.t < meets[0].m!.t + 1.2) {
+    if (meets[1] && meets[1].m!.t < meets[0].m!.t + 1.5) {
       st.support = meets[1].p.id;
       go(meets[1].p, meets[1].m!.x, meets[1].m!.z);
     }
@@ -457,7 +468,8 @@ function readBall(st: PlayState) {
       if (!best || d < best.d) best = { p, x: s.x, z: s.z, d };
     }
   }
-  if (best && best.d < 8) {
+  // (Always someone: a pass into space gets chased, even a hopeful one.)
+  if (best && best.d < 14) {
     st.intended = best.p.id;
     go(best.p, best.x, best.z);
   }
@@ -523,7 +535,7 @@ export function passSetup(st: PlayState): ShotSetup {
   s.movers = st.players
     .filter((p) => p.side !== 'gk' && p.id !== c.id)
     .map((p) => moverFrom(p, p.side === 'us' ? 'mate' : 'def', v3(p.tx, 0, p.tz)));
-  s.speed = [7, 34];
+  s.speed = [6, 25]; // a firm pass, not a shot
   s.keeper = keeperFor(st.L, byId(st, 20).x);
   s.window = null;
   s.view = { from: ball, dir: toGoal };
@@ -568,4 +580,32 @@ export function aimsAtGoal(st: PlayState, setup: ShotSetup, yaw: number) {
   const tz = -b.z / d.z;
   const x = b.x + d.x * tz;
   return Math.abs(x) < 9;
+}
+
+// ---------------------------------------------------------------------------
+// Shooting positions: the game knows when you're in one (DESIGN.md section 3).
+
+/** How far outside each post the aiming cone reaches at the goal line: room to aim wide and curl it in. */
+export const CONE_X = 3.66 + 3.4;
+
+/** In range and at an angle to have a go: inside 25 m within ~55 degrees of the goal, or closer in. */
+export function inShootingPosition(st: PlayState) {
+  const b = st.ball.p;
+  const d = Math.hypot(b.x, b.z);
+  const ang = Math.atan2(Math.abs(b.x), Math.max(0.1, b.z)) / DEG;
+  return (d <= 25 && ang <= 55) || (d <= 15 && ang <= 70);
+}
+
+/** The yaws (relative to the setup's toGoal) that aim between the cone's edges at the goal line. */
+export function shotCone(setup: ShotSetup): [number, number] {
+  const b = setup.ball;
+  const g = setup.toGoal;
+  const yawTo = (x: number) => {
+    const dx = x - b.x;
+    const dz = 0 - b.z;
+    return Math.atan2(g.x * dz - g.z * dx, g.x * dx + g.z * dz);
+  };
+  const a = yawTo(-CONE_X);
+  const c = yawTo(CONE_X);
+  return [Math.min(a, c), Math.max(a, c)];
 }

@@ -3050,3 +3050,22 @@ table.league tr.opp {
   width: 86px;
   text-align: center;
 }
+
+/* The story between your chances (no match clock) */
+.story {
+  margin-top: 10px;
+  text-align: center;
+  font-family: var(--display);
+  font-size: 18px;
+  line-height: 1.15;
+}
+.story.bad {
+  color: #d1123f;
+}
+.story-need {
+  text-align: center;
+  font-weight: 800;
+  font-size: 13px;
+  opacity: 0.75;
+  margin: 4px 0 8px;
+}

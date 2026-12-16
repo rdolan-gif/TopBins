@@ -57,7 +57,7 @@ for (let ch = 0; ch < chances; ch++) {
         return Math.atan2(st.toGoal.x * dd.z - st.toGoal.z * dd.x, st.toGoal.x * dd.x + st.toGoal.z * dd.z);
       };
       const b = st.ball;
-      if (Math.hypot(b.x, b.z) < 24) {
+      if (st.cone) {
         s.releaseAim(yawTo(b.x > 0 ? -2.3 : 2.3, 0), 0.78);
         useGame.getState().strike(useGame.getState().sweet);
         return `shot from ${Math.hypot(b.x, b.z).toFixed(0)}m`;

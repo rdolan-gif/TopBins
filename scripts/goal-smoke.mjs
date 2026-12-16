@@ -45,25 +45,16 @@ for (let ch = 0; ch < 3 && !scored; ch++) {
       const play = live.play;
       const b = st.ball;
       const rel = (g, dx, dz) => Math.atan2(g.x * dz - g.z * dx, g.x * dx + g.z * dz);
-      if (Math.hypot(b.x, b.z) < 30) {
-        // Find a goal from here with the shot sim, then pull back that way.
-        const shot = Play.shotSetup(play);
+      if (st.cone) {
+        // A shooting position: find a goal inside the cone with the shot sim, then pull back that way.
         for (const power of [0.75, 0.9, 0.6])
-          for (let yaw = -14; yaw <= 14; yaw += 1) {
-            const y = (yaw * Math.PI) / 180;
-            const sw = sweetSpot(shot, y, power);
-            const r = simulateShot(shot, { yaw: y, elev: 0, contact: sw, power, sweet: sw, sweetR: 0.2 });
+          for (let y = st.cone[0]; y <= st.cone[1]; y += 0.01) {
+            const sw = sweetSpot(st, y, power);
+            const r = simulateShot(st, { yaw: y, elev: 0, contact: sw, power, sweet: sw, sweetR: 0.2 });
             if (r.result.isGoal) {
-              const c = Math.cos(y);
-              const sn = Math.sin(y);
-              const g = shot.toGoal;
-              const dir = { x: g.x * c - g.z * sn, z: g.x * sn + g.z * c };
-              const yy = rel(st.toGoal, dir.x, dir.z);
-              const isShot = Play.aimsAtGoal(play, st, yy);
-              s.releaseAim(yy, power);
-              const after = useGame.getState().setup.type;
+              s.releaseAim(y, power);
               useGame.getState().strike(useGame.getState().sweet);
-              return `shot yaw=${yy.toFixed(2)} aims=${isShot} setup=${after} ball=${b.x.toFixed(1)},${b.z.toFixed(1)} dir=${dir.x.toFixed(2)},${dir.z.toFixed(2)}`;
+              return `shot yaw=${y.toFixed(2)} setup=${st.type} ball=${b.x.toFixed(1)},${b.z.toFixed(1)}`;
             }
           }
       }

@@ -153,7 +153,14 @@ export function planMatch(seed: number, you: Club, opp?: Club, home?: boolean): 
       }
       return { minute, start, seed: ms, mate };
     });
-  const oppGoals = oppMin.map((minute) => ({ minute, scorer: name() }));
+  // Their goals are part of the story, not a clock: spread before your chances (they strike first,
+  // then answer back), each landing just before the chance it sets up.
+  const oppGoals = oppMin.map((_, j) => {
+    const k = Math.min(n - 1, Math.round((j * n) / nOpp));
+    const lo = k ? moments[k - 1].minute : 0;
+    const minute = Math.max(lo + 0.5, moments[k].minute - 1 - Math.floor(r() * 3));
+    return { minute, scorer: name() };
+  });
   const level = Math.max(0, Math.min(1, ((you.tier - 1) / (MAX_TIER - 1)) * 0.8 + (opp.strength - 0.35) * 0.4 - (you.tier === PUB_TIER ? 0.1 : 0)));
   return { seed, you, opp, youAreHome, level, moments, oppGoals, toWin: nOpp + 1, toDraw: nOpp };
 }

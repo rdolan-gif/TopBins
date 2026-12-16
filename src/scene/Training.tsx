@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import * as THREE from 'three';
 import { useGame } from '../game/store';
 import { toon } from './textures';
+import { CONE_X } from '../sim/play';
 
 // The training ground for drills: the same pitch, but a chain-link fence instead of stands, trees,
 // a road with a parked car, a bench and some mannequins. Plus the drill props (cones and the
@@ -292,4 +293,39 @@ export function SetPieceGuides() {
       {dots && <primitive object={dots} />}
     </group>
   );
+}
+
+/** Open play in a shooting position: the cone you can aim within, out to a little beyond each post. */
+export function ShotCone() {
+  const setup = useGame((s) => (s.screen === 'play' && (s.phase === 'aim' || s.phase === 'contact') && s.setup.cone ? s.setup : null));
+  const mesh = useMemo(() => {
+    if (!setup) return null;
+    const b = setup.ball;
+    const X = CONE_X;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([b.x, 0.03, b.z, -X, 0.03, 0, X, 0.03, 0], 3));
+    g.setIndex([0, 1, 2]);
+    g.computeVertexNormals();
+    const fan = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#ffd400', transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+    // Dotted edges.
+    const dots = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.22, 0.22).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.9 }), 120);
+    const m = new THREE.Matrix4();
+    let n = 0;
+    for (const ex of [-X, X]) {
+      const dx = ex - b.x;
+      const dz = -b.z;
+      const L = Math.hypot(dx, dz);
+      const ang = Math.atan2(dx, dz);
+      for (let d = 1; d < L && n < 120; d += 0.8) {
+        m.makeRotationY(ang).setPosition(b.x + (dx / L) * d, 0.035, b.z + (dz / L) * d);
+        dots.setMatrixAt(n++, m);
+      }
+    }
+    dots.count = n;
+    const grp = new THREE.Group();
+    grp.add(fan, dots);
+    return grp;
+  }, [setup]);
+  if (!mesh) return null;
+  return <primitive object={mesh} />;
 }

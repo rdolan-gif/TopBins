@@ -8,12 +8,12 @@ import { useCareer } from './career';
 import { useLegacy } from './legacy';
 import type { EndReason } from '../sim/legacy';
 import type { Offer } from '../sim/contracts';
-import { aimsAtGoal, carrier, kickPlay, newPlay, passSetup, shotSetup } from '../sim/play';
+import { carrier, inShootingPosition, kickPlay, newPlay, passSetup, PlayState, shotCone, shotSetup } from '../sim/play';
 import { audio } from './audio';
 import { carrierOf, firstStep, isMove, makeSquad, moveCarrier, moveTitle, passesFor, PassageWorld, Player, updateWorld, worldShot, worldStep } from '../sim/passage';
 import { useProfile } from './profile';
 import { generateMoment, randomMomentType } from '../sim/moments';
-import { MomentType, ShotInput, ShotRecord, ShotSetup, simulateShot, solveAim, strikeLaunch, sweetSpot, Tier, yawDir } from '../sim/shot';
+import { MomentType, ShotInput, ShotRecord, ShotSetup, simulateShot, solveAim, strikeLaunch, sweetSpot, Tier } from '../sim/shot';
 import { live } from './live';
 import { drillById, drillSetup, fatigue, isHit, moraleFactor } from '../sim/week';
 import { TEAM_KITS, TeamKit } from './look';
@@ -243,6 +243,16 @@ const matchday = () => {
   return fatigue(c.energy) * moraleFactor(c.morale);
 };
 
+/** The man on the ball in open play: in a shooting position it's a shot (aimed inside the cone),
+ * anywhere else a pass. The game decides from where he is, not from where you happen to aim. */
+function playSetup(play: PlayState, you: boolean, title: string): ShotSetup {
+  if (inShootingPosition(play)) {
+    const shot = withStats({ ...shotSetup(play), title: 'SHOOT!' }, you);
+    return { ...shot, cone: shotCone(shot) };
+  }
+  return withStats({ ...passSetup(play), title }, you);
+}
+
 const withStats = (setup: ShotSetup, you: boolean) => (you ? applyStats(setup, useCareer.getState().stats) : setup);
 
 export const useGame = create<GameState>((set, get) => {
@@ -323,18 +333,10 @@ export const useGame = create<GameState>((set, get) => {
       set({ phase: 'runup', record, yaw, elev, contact, perfect: record.launch.perfect });
     },
     releaseAim: (yaw, power) => {
-      let s = get();
+      const s = get();
       if (s.phase !== 'aim' || s.setup.controls !== 'drag') return;
-      // Open play: pulled back at the goal? Then it's a shot, from the same spot with the same players.
-      const play = live.play;
-      if (play && aimsAtGoal(play, s.setup, yaw)) {
-        const dir = yawDir(s.setup.toGoal, yaw);
-        const shot = withStats(shotSetup(play), !s.cast || s.cast.hero.you);
-        const g = shot.toGoal;
-        yaw = Math.atan2(g.x * dir.z - g.z * dir.x, g.x * dir.x + g.z * dir.z);
-        set({ setup: shot, passage: s.passage ? { ...s.passage, yours: play.yours, lastPasser: play.lastPasser < 0 ? null : play.lastPasser } : null });
-        s = get();
-      }
+      // A shooting position: the aim stays inside the cone.
+      if (s.setup.cone) yaw = Math.max(s.setup.cone[0], Math.min(s.setup.cone[1], yaw));
       const pass = !!s.setup.receive || s.setup.type === 'pass' || s.setup.type === 'corner';
       const you = !s.cast || s.cast.hero.you;
       const stats = you ? useCareer.getState().stats : { shooting: 55, passing: 55, power: 55, composure: 55 };
@@ -353,9 +355,10 @@ export const useGame = create<GameState>((set, get) => {
       const c = carrier(play);
       if (!c) return;
       const hero = s.passage.squad[c.squad];
-      const setup = withStats({ ...passSetup(play), title: play.passes ? 'PASS' : s.setup.title }, hero.you);
+      const setup = playSetup(play, hero.you, play.passes ? 'PASS' : s.setup.title);
       set({
         cast: { hero, mates: [] },
+        passage: setup.cone ? { ...s.passage, yours: play.yours, lastPasser: play.lastPasser < 0 ? null : play.lastPasser } : s.passage,
         setup,
         phase: 'aim',
         yaw: 0,
@@ -674,7 +677,7 @@ export const useGame = create<GameState>((set, get) => {
         resetLive();
         live.play = null;
       }
-      const setup = withStats(live.play ? { ...passSetup(live.play), title: moveTitle(m.start) } : firstStep(m.start, m.seed, L, passes), cast.hero.you);
+      const setup = live.play ? playSetup(live.play, cast.hero.you, moveTitle(m.start)) : withStats(firstStep(m.start, m.seed, L, passes), cast.hero.you);
       live.netHits.length = 0;
       set({
         screen: 'play',

@@ -117,6 +117,7 @@ export interface ShotSetup {
   cross?: CrossSetup;
   receive?: 'header' | 'feet' | 'control'; // teammates finish (corner / through ball) or control it (passage pass)
   target?: DrillTarget; // training: a rebounder board to hit (through a gate of cones)
+  cone?: [number, number]; // open play in a shooting position: the yaws you may aim between
 }
 
 /** Training: a rebounder board facing the passer (+z side), and maybe a gate of cones to pass through first. */
