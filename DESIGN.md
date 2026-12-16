@@ -49,26 +49,20 @@ Each match gives you 2–4 attacks, each a passage of play that ends in one of t
 
 ### Controls (one-handed, portrait)
 
-The control scheme depends on the scenario:
+One scheme for every kick (pass, shot, free kick, corner, penalty), modelled on Mini Soccer Star:
 
-| Scenario | Controls |
-|---|---|
-| Free kick, penalty, corner delivery | **Set-piece controls** (below): aim, contact point, power meter. Time to think. |
-| Header, volley | **Timing:** aim, then tap as the cross arrives. |
-| Passes in a move | **Swipe a pass:** draw from the ball to where you want it; speed sets the weight. Runs are shown as arrows. |
-| Edge of the box, 1-on-1, through ball | **Draw to shoot:** swipe a line from the ball. Where the line ends is the target, its bulge sets the curl, and its speed sets the power (too fast or too slow sprays it). Quick, under pressure. |
+1. **Pull back like a slingshot:** drag back from the player; the yellow arrow points the other way. Its length is the **power** (the percentage at the tip). The ball goes exactly where you aim; curve and contact can take it off that line. Pass into space or miss your teammate: that's on you. "↩ Aim again" goes back.
+2. **Tap the ball:** a close-up of the ball appears; where you tap is where the foot meets it:
+   - below centre gets under it and lifts it (too far under with full power balloons it);
+   - above centre hits the top: low, can bounce, and with full power a fizzing ground pass;
+   - left or right of centre puts curl on it (more off-centre, more spin, less pace);
+   - dead centre with high power knuckles it.
+3. **Sweet spot:** the engine works out the ideal contact point for that aim and power. Hit it (within a radius that your stats widen and pressure shrinks) for a **perfect contact** and a glowing golden ball trail; the further away you tap, the more it sprays.
+4. **Too much power with too much loft** overhits it; power isn't free.
+5. Headers and volleys keep a **timing** tap as the cross arrives.
+6. **Full-length trajectory preview** (idea from playtesting): a possible boost or unlockable trait (*Vision*, *Dead-Ball Wizard*).
 
-Set-piece controls:
-
-1. **Direction:** drag to aim. A short trajectory preview shows only the first few metres, so you can't fully see the curve.
-2. **Contact point:** tap a spot on a ball widget:
-   - below centre lifts the ball
-   - left or right of centre curls it
-   - above centre dips it
-   - dead centre with high power knuckles it (wobble)
-3. **Power and timing:** a meter oscillates; tap to set the power. A **sweet-spot band** in the meter gives perfect contact. Missing it adds error (spray). Shooting stats widen the band; pressure, fatigue and a weak foot shrink it.
-4. Optional **swipe gesture** for skill shots you've unlocked, like trivela, rabona and Panenka.
-5. **Full-length trajectory preview** (idea from playtesting): normally the preview shows only the first few metres. A full-length preview, showing the whole curve, could be a temporary boost (a consumable, a pet perk, a "hot streak" reward) or a skill unlocked as the player improves (e.g. a *Vision* or *Dead-Ball Wizard* trait).
+Dribbling is engine-controlled: after a reception the man on the ball carries it for a moment, and may beat a man with an automatic skill move (labels like ELASTICO!, ROULETTE!) or be **TACKLED**. You can't steer or skip it.
 
 ### Ball physics
 
@@ -86,7 +80,7 @@ The same inputs always produce the same flight, so players can learn and master 
 
 - The keeper picks a dive from the ball's predicted path, with a reaction delay, reach and a "read" chance. Better keepers react faster.
 - The wall jumps on a timer.
-- Defenders in open play close down along simple paths; the shooting window is the time before they arrive.
+- Defenders in open play are run by the match engine (marking, pressing, intercepting, tackling); a shot is blocked or rushed by whoever is actually near.
 
 ### Scoring and dopamine
 
@@ -103,11 +97,14 @@ The same inputs always produce the same flight, so players can learn and master 
 
 - You get **2–4 attacks**, more against stronger opponents (later also by cup stage: a final is 4).
 - The opponent's goals are fixed before kick-off, so the match has a clear **target**: e.g. *4 attacks, score 3 to win, 2 to draw*. With N attacks the opponent scores max(1, N − 2). Each attack that ends in a goal for your side counts, so the score reflects the target exactly.
-- **An attack is a passage of play**, not a single kick. It starts from:
-  - **winning the ball back** in the opposition half, or a **throw-in** (taken short): then you **swipe passes** between teammates (1–2 passes) to make a chance, and finish it (one-on-one or a shot with defenders closing);
-  - a **set piece**: direct free kick, corner or (rarely) a penalty, which is one kick.
-- **You control the whole move**, whoever has the ball, like the team in Score! Hero. Your own player wears a **★ above his head**; your run is drawn in yellow, teammates' runs in white.
-- Each pass: 2–3 teammates make runs, starting as soon as you have the ball (arrows show where each is heading, shrinking as he goes) and bursting into a sprint once you play it. Each is tracked by a marker, and a defender closes down the passer (the "closing in" bar). Weight matters: a pass too hot to control, or one a marker reaches first, ends the move. A pass the runner takes moves play to where he received it.
+- **An attack is one continuous piece of match play**, not a series of stitched decisions. A small-sided match engine (4 of ours v 3 of theirs plus the keeper, more later) simulates every player in real time until the move produces a shot or breaks down:
+  - teammates make runs into space, check back, overlap; the man on the ball dribbles;
+  - defenders keep goal-side, mark runners, press the ball, read passes and **intercept** them or **tackle** the carrier; the keeper sweeps and claims loose balls;
+  - the match only pauses when your team has the ball and a decision is due. You pull back and tap; the ball leaves the foot into the live game, and whoever gets to it gets it (a pass behind the runner, too hot, into a defender or out of play ends the move);
+  - aim at goal from a shooting position and the same gesture becomes a shot, with a keeper and defenders blocking from where they actually are.
+- Every attack starts **in the opposition half** (never a goal kick or a build-up from the back): **winning the ball back**, a **press**, a **counter-attack**, a **throw-in**, a **short corner**, or a **set piece** (direct free kick, wide free kick crossed in, corner, rarely a penalty).
+- **You control the whole team's passes**, like Score! Hero; your own player wears a **★ above his head**.
+- **Goal moment:** the ad boards flash GOAL!!, the goal frame glows gold, teammates run to the scorer, the objective panel ticks a pip (big, then shrinking to the bottom), and a slow replay cycles camera angles until you tap Continue.
 - Some set pieces are taken by a teammate ("Taken by #8 Ben Varga").
 - **Rating:** your own goals and assists count most, completed passes add a little, being part of a teammate's goal adds a touch.
 - The pre-match screen shows the target; progress pips (one per attack, the winning one ringed) show it during the match.
@@ -254,7 +251,7 @@ The clock runs between your moments with a ticker of goals. You get a **match ra
    - goal detection, the slow-motion goal moment and a replay
    - *Must feel great before anything else is built.*
 2. **All scenario types:** penalty, corner (taking and heading), 1-on-1, edge of the box, cutback volley, pass-to-assist. Difficulty scaling.
-3. **Player and match:** procedural characters with animations, kits, the match flow (2–4 attacks with a win/draw target: passages of play you control with swipe passes, plus set pieces), match rating, celebrations.
+3. **Player and match:** procedural characters with animations, kits, the match flow (2–4 attacks with a win/draw target: continuous small-sided match play you control with pull-back passes and shots, plus set pieces), match rating, celebrations.
 4. **Career loop:** *(started: season skeleton done: autosaved career, seasons in the real English divisions (parody names), simulated results and a live table, three up / three down across the whole pyramid, birthdays, four stats (shooting, passing, power, composure) that grow from matches and nudge the controls)*. Still to do: calendar, energy, training drills, XP and stats, traits, selection, contracts and transfers, ageing, season end.
 5. **World:** leagues, generated clubs and players, table and fixtures, cups, the national team.
 6. **Off-pitch life:** money, shop (cars, houses, pets), partners, social events, agent, media, event cards.
