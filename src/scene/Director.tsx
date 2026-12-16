@@ -201,6 +201,7 @@ export function CameraRig() {
 
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 1 / 20);
+    live.camera = cam;
     const s = useGame.getState();
     const B = s.setup.view.from;
     const g = s.setup.view.dir;

@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { DEG } from '../sim/math';
 import { Club, generateClub, MatchPlan, Outcome, planMatch } from '../sim/match';
 import { generateMoment, randomMomentType } from '../sim/moments';
-import { MomentType, ShotInput, ShotRecord, ShotSetup, simulateShot, Tier } from '../sim/shot';
+import { MomentType, ShotInput, ShotRecord, ShotSetup, simulateShot, solveAim, Tier } from '../sim/shot';
 import { live } from './live';
 import { TEAM_KITS, TeamKit } from './look';
 
@@ -59,6 +59,7 @@ interface GameState {
   setContact: (x: number, y: number) => void;
   startPower: () => void;
   lockPower: (power: number) => void;
+  swipeShot: (target: { x: number; y: number; z: number }, power: number, curl: number) => void;
   tapTiming: () => void;
   closeDown: () => void;
   beginFlight: () => void;
@@ -209,6 +210,19 @@ export const useGame = create<GameState>((set, get) => {
       resetLive();
       live.aimT = aimT;
       set({ phase: s.setup.runup > 0 ? 'runup' : 'flight', record, perfect: record.launch.perfect });
+    },
+    swipeShot: (target, power, curl) => {
+      const s = get();
+      if (s.phase !== 'aim' || s.setup.controls !== 'swipe') return;
+      // Swipes carry a touch of topspin so a straight one is driven, not an accidental knuckleball.
+      const contact = { x: Math.max(-1, Math.min(1, curl)), y: 0.35 };
+      const onGround = s.setup.type === 'pass';
+      const { yaw, elev } = solveAim(s.setup, target, power, contact, onGround);
+      const record = simulateShot(s.setup, { yaw, elev, contact, power, elapsed: live.aimT });
+      const aimT = live.aimT;
+      resetLive();
+      live.aimT = aimT;
+      set({ phase: 'runup', record, yaw, elev, contact, perfect: record.launch.perfect });
     },
     tapTiming: () => {
       const s = get();

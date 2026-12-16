@@ -140,9 +140,10 @@ function edge(seed: number, L: number): ShotSetup {
   }
   s.movers = movers;
   s.window = Math.max(2.8, window);
-  s.runup = 0.3;
+  s.runup = 0.25;
   s.aimElev = 9 * DEG;
-  s.sweet = { center: 0.6 + (r() * 2 - 1) * 0.06, width: 0.13 - 0.04 * L };
+  s.controls = 'swipe';
+  s.sweet = { center: 0.6 + (r() * 2 - 1) * 0.06, width: 0.3 - 0.08 * L };
   return s;
 }
 
@@ -162,9 +163,10 @@ function oneOnOne(seed: number, L: number): ShotSetup {
   s.movers = [{ role: 'def', from, to, speed: len(sub(to, from)) / window, delay: 0, pre: true, block: false, contest: false }];
   s.window = window;
   s.speed = [16, 33];
-  s.runup = 0.3;
+  s.runup = 0.25;
   s.aimElev = 7 * DEG;
-  s.sweet = { center: 0.5 + (r() * 2 - 1) * 0.05, width: 0.14 - 0.04 * L };
+  s.controls = 'swipe';
+  s.sweet = { center: 0.5 + (r() * 2 - 1) * 0.05, width: 0.32 - 0.08 * L };
   return s;
 }
 
@@ -323,10 +325,11 @@ function throughBall(seed: number, L: number): ShotSetup {
     }
   }
   s.speed = [8, 26];
-  s.sweet = { center: clamp((bestS - 8) / 18, 0.15, 0.9), width: 0.12 - 0.03 * L };
+  s.sweet = { center: clamp((bestS - 8) / 18, 0.15, 0.9), width: 0.24 - 0.06 * L };
+  s.controls = 'swipe';
   s.keeper = keeperFor(L, clamp(mateTo.x * 0.25, -0.9, 0.9));
   s.aimElev = 2 * DEG;
-  s.runup = 0.3;
+  s.runup = 0.25;
   s.distance = Math.hypot(ball.x, ball.z);
   s.view = { from: ball, dir: norm(v3(-ball.x * 0.6 + mateTo.x * 0.4, 0, -ball.z)) };
   return s;

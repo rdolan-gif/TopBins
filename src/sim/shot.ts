@@ -57,7 +57,8 @@ export interface WallSetup {
 }
 
 export type MomentType = 'freekick' | 'penalty' | 'edge' | 'oneOnOne' | 'corner' | 'header' | 'volley' | 'pass';
-export type Controls = 'shot' | 'timing';
+/** shot: aim + contact + power meter (set pieces). timing: tap as the ball arrives. swipe: draw the shot (open play). */
+export type Controls = 'shot' | 'timing' | 'swipe';
 export type Role = 'def' | 'mate' | 'crosser' | 'hero';
 
 /** A player who moves on a straight line during the moment (defenders, teammates, you). */
@@ -977,6 +978,51 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
     result,
     launch: L,
   };
+}
+
+/**
+ * Swipe shots: find the aim (yaw, elevation) that sends the ball through `target` (on the goal
+ * plane for shots, on the ground for passes) with the swipe's power and curl. Solved by
+ * re-simulating the clean flight a few times, so curl and dip are allowed for.
+ */
+export function solveAim(setup: ShotSetup, target: { x: number; y: number; z: number }, power: number, contact: { x: number; y: number }, onGround = false) {
+  const clean: ShotSetup = { ...setup, sweet: { center: power, width: 2 } };
+  const B = setup.ball;
+  const dist = Math.max(1, Math.hypot(target.x - B.x, target.z - B.z));
+  const toT = norm(v3(target.x - B.x, 0, target.z - B.z));
+  const g = setup.toGoal;
+  let yaw = Math.atan2(g.x * toT.z - g.z * toT.x, g.x * toT.x + g.z * toT.z);
+  let elev = onGround ? setup.aimElev : Math.atan2(target.y - B.y, dist) + 3 * DEG;
+  for (let it = 0; it < 10; it++) {
+    const L = launch(clean, { yaw, elev, contact, power });
+    const b: BallState = { p: copy(L.ball.p), v: copy(L.ball.v), w: copy(L.ball.w) };
+    let t = 0;
+    let hit: V3 | null = null;
+    let prevD = Infinity;
+    while (t < 4) {
+      stepBall(b, t, null);
+      t += DT;
+      // Closest pass by the target along the line of the swipe.
+      const d = Math.hypot(b.p.x - target.x, b.p.z - target.z);
+      if (onGround ? d > prevD : b.p.z <= target.z) {
+        hit = copy(b.p);
+        break;
+      }
+      prevD = d;
+      if (b.v.z > 0 && b.p.z > B.z + 1 && !onGround) break;
+    }
+    if (!hit) {
+      elev += 4 * DEG;
+      continue;
+    }
+    // Lateral miss measured across the line to the target.
+    const right = v3(-toT.z, 0, toT.x);
+    const lat = (target.x - hit.x) * right.x + (target.z - hit.z) * right.z;
+    yaw = clamp(yaw + lat / dist, -60 * DEG, 60 * DEG);
+    if (!onGround) elev = clamp(elev + ((target.y - hit.y) / dist) * 1.1, -8 * DEG, 50 * DEG);
+    if (Math.abs(lat) < 0.03 && (onGround || Math.abs(target.y - hit.y) < 0.03)) break;
+  }
+  return { yaw, elev };
 }
 
 /** Short preview of the first metres of flight (for the aim arrow). */

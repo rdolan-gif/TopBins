@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
 import { audio } from '../game/audio';
 import { live } from '../game/live';
 import { Mode, useGame } from '../game/store';
@@ -21,22 +22,115 @@ function spinLabel(x: number, y: number) {
   return parts.length ? parts.join(' + ') : 'Driven';
 }
 
-/** Full-screen gesture layer: drag to aim in the aim phase, tap to stop the meter in the power phase. */
+interface SwipePt {
+  x: number;
+  y: number;
+  t: number;
+}
+
+/** Turn a finished swipe into a shot: where it ends (on the goal / the pitch), its bend and its speed. */
+function fireSwipe(pts: SwipePt[], el: HTMLElement) {
+  const s = useGame.getState();
+  const cam = live.camera;
+  if (!cam || pts.length < 3) return false;
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  let pathLen = 0;
+  for (let i = 1; i < pts.length; i++) pathLen += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  const chord = Math.hypot(last.x - first.x, last.y - first.y);
+  if (chord < 40) return false;
+  // Speed -> power.
+  const dur = Math.max(30, last.t - first.t);
+  const power = Math.max(0, Math.min(1, (pathLen / dur - 0.2) / 1.4));
+  // Bend: the biggest sideways bulge from the straight line, relative to its length.
+  const cx = last.x - first.x;
+  const cy = last.y - first.y;
+  let bulge = 0;
+  for (const p of pts) {
+    const d = (cx * (p.y - first.y) - cy * (p.x - first.x)) / chord;
+    if (Math.abs(d) > Math.abs(bulge)) bulge = d;
+  }
+  const curl = Math.max(-1, Math.min(1, bulge / chord / 0.22));
+  // Where the swipe ends, in the world.
+  const r = el.getBoundingClientRect();
+  const ndc = new THREE.Vector2(((last.x - r.left) / r.width) * 2 - 1, -((last.y - r.top) / r.height) * 2 + 1);
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(ndc, cam);
+  const pass = s.setup.type === 'pass';
+  const plane = pass ? new THREE.Plane(new THREE.Vector3(0, 1, 0), 0) : new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+  const hit = new THREE.Vector3();
+  if (!ray.ray.intersectPlane(plane, hit)) {
+    // Swiped above the horizon: a skied effort.
+    hit.copy(ray.ray.at(60, new THREE.Vector3()));
+    if (!pass) hit.z = 0;
+  }
+  const target = pass ? { x: Math.max(-30, Math.min(30, hit.x)), y: 0, z: Math.max(2, Math.min(50, hit.z)) } : { x: Math.max(-6, Math.min(6, hit.x)), y: Math.max(0.15, Math.min(4, hit.y)), z: 0 };
+  audio.kick(10 + power * 20);
+  s.swipeShot(target, power, curl);
+  return true;
+}
+
+function SwipeTrail({ pts, fading }: { pts: SwipePt[]; fading: boolean }) {
+  if (pts.length < 2) return null;
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  return (
+    <svg className={`swipe-trail ${fading ? 'fade' : ''}`} aria-hidden="true">
+      <path d={d} className="glow" />
+      <path d={d} className="core" />
+    </svg>
+  );
+}
+
+/** Full-screen gesture layer: drag to aim (or swipe to shoot) in the aim phase, tap to stop the meter. */
 function GestureLayer() {
+  const [swipe, setSwipe] = useState<SwipePt[]>([]);
+  const [fading, setFading] = useState(false);
+  const swiping = useRef(false);
+  const layer = useRef<HTMLDivElement>(null);
   const phase = useGame((s) => s.phase);
   const drag = useRef<{ x: number; y: number; yaw: number; elev: number; id: number } | null>(null);
   const [dragged, setDragged] = useState(false);
   const type = useGame((s) => s.setup.type);
   const controls = useGame((s) => s.setup.controls);
   const active = phase === 'aim' || phase === 'power' || phase === 'cross';
-  const hint = controls === 'timing' ? (type === 'header' ? 'Aim your header' : 'Aim your volley') : type === 'pass' ? 'Aim the pass' : type === 'corner' ? 'Aim your delivery' : 'Drag to aim';
+  const hint =
+    controls === 'swipe'
+      ? type === 'pass'
+        ? 'Swipe a pass into his run'
+        : 'Swipe to shoot'
+      : controls === 'timing'
+        ? type === 'header'
+          ? 'Aim your header'
+          : 'Aim your volley'
+        : type === 'corner'
+          ? 'Aim your delivery'
+          : 'Drag to aim';
+  useEffect(() => {
+    if (phase === 'aim') {
+      setSwipe([]);
+      setFading(false);
+    }
+  }, [phase]);
   return (
     <div
+      ref={layer}
       className="gesture"
       style={{ pointerEvents: active ? 'auto' : 'none' }}
       onPointerDown={(e) => {
         audio.unlock();
         const s = useGame.getState();
+        if (s.phase === 'aim' && s.setup.controls === 'swipe') {
+          try {
+            (e.target as HTMLElement).setPointerCapture(e.pointerId);
+          } catch {
+            /* capture is a nicety; the swipe still works without it */
+          }
+          swiping.current = true;
+          setFading(false);
+          setSwipe([{ x: e.clientX, y: e.clientY, t: performance.now() }]);
+          if (!dragged) setDragged(true);
+          return;
+        }
         if (s.phase === 'power') {
           s.lockPower(live.meter);
           return;
@@ -50,15 +144,34 @@ function GestureLayer() {
         drag.current = { x: e.clientX, y: e.clientY, yaw: s.yaw, elev: s.elev, id: e.pointerId };
       }}
       onPointerMove={(e) => {
+        if (swiping.current) {
+          const p = { x: e.clientX, y: e.clientY, t: performance.now() };
+          setSwipe((pts) => [...pts, p]);
+          return;
+        }
         const d = drag.current;
         if (!d || d.id !== e.pointerId) return;
         const s = useGame.getState();
         s.setAim(d.yaw + (e.clientX - d.x) * YAW_PER_PX, d.elev - (e.clientY - d.y) * ELEV_PER_PX);
         if (!dragged) setDragged(true);
       }}
-      onPointerUp={() => (drag.current = null)}
-      onPointerCancel={() => (drag.current = null)}
+      onPointerUp={(e) => {
+        drag.current = null;
+        if (swiping.current) {
+          swiping.current = false;
+          const pts = [...swipe, { x: e.clientX, y: e.clientY, t: performance.now() }];
+          setSwipe(pts);
+          setFading(true);
+          if (!fireSwipe(pts, layer.current!)) setSwipe([]);
+        }
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+        swiping.current = false;
+        setSwipe([]);
+      }}
     >
+      <SwipeTrail pts={swipe} fading={fading} />
       {phase === 'aim' && !dragged && <div className="hint">{hint}</div>}
     </div>
   );
@@ -76,7 +189,8 @@ function BallWidget() {
     useGame.getState().setContact(x * 1.08, y * 1.08);
   };
   const header = useGame((s) => s.setup.type === 'header');
-  const show = (phase === 'aim' || phase === 'power') && !header;
+  const swipeMode = useGame((s) => s.setup.controls === 'swipe');
+  const show = (phase === 'aim' || phase === 'power') && !header && !swipeMode;
   return (
     <div className={`ballwidget ${show ? '' : 'hidden'}`}>
       <div
@@ -121,7 +235,8 @@ function PowerMeter() {
     loop();
     return () => cancelAnimationFrame(raf);
   }, [running]);
-  const show = phase === 'power' || phase === 'aim' || phase === 'cross';
+  const swipeMode = useGame((s) => s.setup.controls === 'swipe');
+  const show = (phase === 'power' || phase === 'aim' || phase === 'cross') && !swipeMode;
   return (
     <div className={`meter ${show ? '' : 'hidden'} ${running ? 'live' : ''}`}>
       <div className="meter-track">
@@ -151,7 +266,9 @@ const ACTION: Record<ShotSetup['type'], [string, string]> = {
 function StrikeButton() {
   const phase = useGame((s) => s.phase);
   const type = useGame((s) => s.setup.type);
+  const swipeMode = useGame((s) => s.setup.controls === 'swipe');
   if (phase !== 'aim' && phase !== 'power' && phase !== 'cross') return null;
+  if (swipeMode) return null;
   const [idle, live2] = ACTION[type];
   return (
     <button
@@ -326,6 +443,15 @@ function TopBar() {
   );
 }
 
+/** Swipe feedback: too hard or too soft. */
+function swipeMsg() {
+  const s = useGame.getState();
+  if (s.setup.controls !== 'swipe' || !s.record) return 'SLICED IT';
+  const p = s.record.launch.speed;
+  const mid = s.setup.speed[0] + (s.setup.speed[1] - s.setup.speed[0]) * s.setup.sweet.center;
+  return p > mid ? 'TOO HARD' : 'TOO SOFT';
+}
+
 function ContactFlash() {
   const phase = useGame((s) => s.phase);
   const perfect = useGame((s) => s.perfect);
@@ -334,7 +460,7 @@ function ContactFlash() {
   if (perfect === null || !(phase === 'runup' || (timing && (phase === 'cross' || phase === 'flight')))) return null;
   return (
     <div key={kickNo} className={`contact-flash ${perfect ? 'perfect' : 'off'}`}>
-      {perfect ? (timing ? 'PERFECT TIMING!' : 'PERFECT!') : timing ? 'NOT QUITE' : 'SLICED IT'}
+      {perfect ? (timing ? 'PERFECT TIMING!' : 'PERFECT!') : timing ? 'NOT QUITE' : swipeMsg()}
     </div>
   );
 }

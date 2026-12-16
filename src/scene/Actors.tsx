@@ -138,7 +138,7 @@ export function AimPreview() {
 
   useFrame(() => {
     const s = useGame.getState();
-    const show = s.phase === 'aim' || s.phase === 'power';
+    const show = (s.phase === 'aim' || s.phase === 'power') && s.setup.controls !== 'swipe';
     mesh.visible = show;
     shadows.visible = show;
     stalk.visible = show;

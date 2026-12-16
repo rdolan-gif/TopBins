@@ -1250,3 +1250,34 @@ body,
   font-weight: 700;
   font-size: 14px;
 }
+
+/* ---------- swipe shots ---------- */
+.swipe-trail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+.swipe-trail path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.swipe-trail .glow {
+  stroke: rgba(255, 204, 0, 0.45);
+  stroke-width: 18;
+}
+.swipe-trail .core {
+  stroke: #fff;
+  stroke-width: 6;
+}
+.swipe-trail.fade {
+  animation: trailfade 0.6s ease-out forwards;
+}
+@keyframes trailfade {
+  to {
+    opacity: 0;
+  }
+}
