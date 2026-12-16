@@ -259,3 +259,37 @@ export function DrillProps() {
     </group>
   );
 }
+
+/** While you line up a set piece: a yellow ring round the ball, and for free kicks dotted guide
+ * lines from the ball towards each post. */
+export function SetPieceGuides() {
+  const show = useGame((s) => s.screen === 'play' && s.phase === 'aim' && s.setup.controls === 'drag' && ['penalty', 'freekick', 'corner'].includes(s.setup.type));
+  const setup = useGame((s) => s.setup);
+  const ring = useMemo(() => new THREE.Mesh(new THREE.RingGeometry(0.42, 0.52, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffd400', transparent: true, opacity: 0.9 })), []);
+  const dots = useMemo(() => {
+    if (setup.type !== 'freekick') return null;
+    const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.2, 0.2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#d9f55a', transparent: true, opacity: 0.8 }), 80);
+    const m = new THREE.Matrix4();
+    const b = setup.ball;
+    let n = 0;
+    for (const px of [-3.66, 3.66]) {
+      const dx = px - b.x;
+      const dz = 0 - b.z;
+      const L = Math.hypot(dx, dz);
+      const ang = Math.atan2(dx, dz);
+      for (let d = 1; d < L * 0.6 && n < 80; d += 0.7) {
+        m.makeRotationY(ang).setPosition(b.x + (dx / L) * d, 0.015, b.z + (dz / L) * d);
+        mesh.setMatrixAt(n++, m);
+      }
+    }
+    mesh.count = n;
+    return mesh;
+  }, [setup]);
+  if (!show) return null;
+  return (
+    <group>
+      <primitive object={ring} position={[setup.ball.x, 0.02, setup.ball.z]} />
+      {dots && <primitive object={dots} />}
+    </group>
+  );
+}

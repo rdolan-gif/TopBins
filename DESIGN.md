@@ -86,6 +86,7 @@ The same inputs always produce the same flight, so players can learn and master 
 ### Scoring and dopamine
 
 - **Result tiers:** miss → saved → post → goal → **top bins** (corner targets) → **screamer** (long range plus top bins).
+- **Set-piece cameras** (from Mini Soccer Star): high behind the ball looking up at the target, taker and ball low in the frame with a yellow ring round the ball. Penalties straight down the middle with the whole goal at the top; free kicks slightly off to the side with dotted guide lines from the ball towards the posts, the wall mid-frame; corners from behind the flag looking into the box, holding the box in shot as the delivery goes in. Training targets use the same high view.
 - **Feedback on a goal:**
   - a slow-motion final 0.5 s, camera punch-in and net ripple
   - crowd roar, a commentator line and confetti for big moments

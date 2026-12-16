@@ -268,8 +268,31 @@ export function CameraRig() {
       tmpPos.set(B.x - (dx / dl) * 9, 13, B.z - (dz / dl) * 9);
       tmpLook.set(cx * 0.8 + B.x * 0.2, 0, cz * 0.8 + B.z * 0.2);
     }
+    let setFov = 0;
+    if (!wide && s.setup.controls === 'drag' && (t0 === 'penalty' || t0 === 'freekick' || t0 === 'corner' || s.setup.target)) {
+      // Set pieces (and training targets): high behind the ball, looking up at the target, the way
+      // Mini Soccer Star frames them. Taker and ball low in the frame, goal or box at the top.
+      const shot = t0 === 'penalty' ? { back: 6.5, up: 9.5, ahead: 0.6, half: 5.5 } : t0 === 'freekick' ? { back: 8.5, up: 11, ahead: 0.4, half: 8 } : t0 === 'corner' ? { back: 6, up: 9.5, ahead: 0, half: 9 } : { back: 6, up: 8, ahead: 0.55, half: 5 };
+      // Anchored on the ball itself (a corner's view anchor sits infield); corners look at the box.
+      const P = s.setup.ball;
+      let d = g;
+      if (t0 === 'corner') {
+        const bx = 0 - P.x;
+        const bz = 9 - P.z;
+        const bl = Math.hypot(bx, bz) || 1;
+        d = new THREE.Vector3(bx / bl, 0, bz / bl);
+      }
+      const lat = t0 === 'freekick' ? Math.sign(P.x || 1) * 1.6 : 0;
+      const back = t0 === 'corner' ? 3.5 : shot.back;
+      const ahead = t0 === 'corner' ? 7.5 : dist * shot.ahead;
+      tmpPos.set(P.x - d.x * back - d.z * lat, shot.up, P.z - d.z * back + d.x * lat);
+      tmpLook.set(P.x + d.x * ahead, 0, P.z + d.z * ahead);
+      const D = Math.hypot(tmpLook.x - tmpPos.x, tmpLook.y - tmpPos.y, tmpLook.z - tmpPos.z);
+      const hf = 2 * Math.atan(shot.half / D);
+      setFov = THREE.MathUtils.clamp(2 * Math.atan(Math.tan(hf / 2) / Math.max(aspect, 0.3)) * THREE.MathUtils.RAD2DEG, 40, 72);
+    }
     aimLook.copy(tmpLook);
-    let fov = baseFov;
+    let fov = setFov || baseFov;
     let follow = 6; // smoothing rate
     const replay = s.phase === 'replay';
 
@@ -284,7 +307,7 @@ export function CameraRig() {
     } else if (s.phase === 'runup') {
       const u = Math.min(1, live.runT / (s.setup.runup || RUNUP));
       tmpPos.y -= u * 0.2;
-      fov = baseFov - u * 3;
+      fov = (setFov || baseFov) - u * 3;
     } else if (s.record && (s.phase === 'flight' || s.phase === 'cross' || s.phase === 'result' || s.phase === 'summary') && !replay) {
       const rec = s.record;
       const t = Math.min(live.t, rec.duration);
@@ -296,21 +319,25 @@ export function CameraRig() {
       if (!struck) {
         tmpLook.lerp(new THREE.Vector3(ballOut[0], Math.max(0.5, ballOut[1]), ballOut[2]), 0.4);
       }
-      // Dolly a little and crane up so we look over the wall.
-      tmpPos.x += g.x * k * Math.min(5, dist * 0.15);
-      tmpPos.z += g.z * k * Math.min(5, dist * 0.15);
+      // Dolly a little and crane up so we look over the wall (corners: towards the box).
+      const dl = s.setup.type === 'corner' ? 3 : Math.min(5, dist * 0.15);
+      const dd = s.setup.type === 'corner' ? aimLook.clone().sub(tmpPos).setY(0).normalize() : g;
+      tmpPos.x += dd.x * k * dl;
+      tmpPos.z += dd.z * k * dl;
       tmpPos.y += k * 1.4;
       // Track the ball, but keep the goal in the shot when it flies off.
       const bx = THREE.MathUtils.clamp(ballOut[0], -7, 7);
       const by = THREE.MathUtils.clamp(ballOut[1], 0, 4.5);
       const bz = Math.max(ballOut[2], -1);
       const w = struck ? Math.min(1, k * 1.6) : 0;
+      // A corner: hold the box in shot and drift only a little towards the ball.
+      const track = s.setup.type === 'corner' && s.setup.controls === 'drag' ? 0.3 : 0.8;
       if (struck) tmpLook.set(
-        THREE.MathUtils.lerp(aimLook.x, bx, w * 0.8),
-        THREE.MathUtils.lerp(aimLook.y, by, w * 0.8),
-        THREE.MathUtils.lerp(aimLook.z, bz, w * 0.8),
+        THREE.MathUtils.lerp(aimLook.x, bx, w * track),
+        THREE.MathUtils.lerp(aimLook.y, by, w * track),
+        THREE.MathUtils.lerp(aimLook.z, bz, w * track),
       );
-      fov = baseFov * (1 - 0.12 * k);
+      fov = (setFov || baseFov) * (1 - 0.12 * k);
       follow = 5;
       // Punch in on goals during the slow-mo.
       const goalT = rec.result.goalT;
