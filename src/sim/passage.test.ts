@@ -59,3 +59,18 @@ describe('passages of play', () => {
     for (let s = 1; s < 200; s++) expect(START_NAMES[randomStart(s)]).toBeTruthy();
   });
 });
+
+describe('passage starts', () => {
+  it('every start works, uses the new controls and begins in the opposition half', async () => {
+    const { START_NAMES: names, firstStep: first, passesFor } = await import('./passage');
+    for (const start of Object.keys(names) as (keyof typeof names)[]) {
+      for (let seed = 1; seed <= 10; seed++) {
+        const s = first(start, seed, 0.3, passesFor(seed, start));
+        expect(s.controls).toBe('drag');
+        expect(s.ball.z).toBeLessThan(50);
+        expect(s.ball.z).toBeGreaterThan(0);
+        expect(Math.abs(s.ball.x)).toBeLessThan(34);
+      }
+    }
+  });
+});

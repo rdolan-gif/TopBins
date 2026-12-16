@@ -466,7 +466,7 @@ export const useGame = create<GameState>((set, get) => {
       const you = useProfile.getState().look.kit.number;
       let passage: Passage | null = null;
       let cast: Cast;
-      const passes = passesFor(m.seed);
+      const passes = passesFor(m.seed, m.start);
       if (isMove(m.start)) {
         const squad = makeSquad(m.seed, you);
         const c = (m.seed >>> 3) % 5; // 0: you start on the ball

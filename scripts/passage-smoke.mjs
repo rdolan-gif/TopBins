@@ -9,6 +9,7 @@ const page = await browser.newPage({ viewport: { width: 390, height: 844 }, devi
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+await page.addInitScript((v) => (window.__STARTS = v), process.env.STARTS ?? 'regain,throwin');
 await page.goto(url);
 await page.waitForTimeout(2500);
 await page.click('text=Play match');
@@ -17,11 +18,13 @@ await page.waitForTimeout(500);
 await page.evaluate(() => {
   const { useGame } = window.__topbins;
   const m = useGame.getState().match;
-  m.plan.moments.forEach((x, i) => ((x.start = i % 2 ? 'throwin' : 'regain'), (x.mate = null)));
+  const starts = (window.__STARTS ?? 'regain,throwin').split(',');
+  m.plan.moments.forEach((x, i) => ((x.start = starts[i % starts.length]), (x.mate = null)));
 });
 await page.screenshot({ path: `${out}/p-0-prematch.png` });
 await page.click('text=Kick off');
-for (let mv = 0; mv < 2; mv++) {
+const nMoves = Number(process.env.MOVES ?? 2);
+for (let mv = 0; mv < nMoves; mv++) {
   await page.waitForSelector('.next-moment.ready', { timeout: 15000 });
   await page.screenshot({ path: `${out}/p-${mv}-interlude.png` });
   await page.click('.next-moment .btn');

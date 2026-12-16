@@ -6,7 +6,7 @@ import { DEG, add, clamp, len, norm, rng, scale, sub, v3, V3 } from './math';
 import { ballAt, base, edgeAt, flat, generateMoment, keeperFor, oneOnOneAt, toDrag } from './moments';
 import type { MomentType, Mover, ShotSetup } from './shot';
 
-export type PassageStart = 'freekick' | 'penalty' | 'corner' | 'throwin' | 'regain';
+export type PassageStart = 'freekick' | 'penalty' | 'corner' | 'throwin' | 'regain' | 'counter' | 'press' | 'shortCorner' | 'wideFreekick';
 
 export const START_NAMES: Record<PassageStart, string> = {
   freekick: 'Free kick',
@@ -14,12 +14,26 @@ export const START_NAMES: Record<PassageStart, string> = {
   corner: 'Corner',
   throwin: 'Throw-in',
   regain: 'Won it back',
+  counter: 'Counter-attack',
+  press: 'Pressed high',
+  shortCorner: 'Short corner',
+  wideFreekick: 'Wide free kick',
 };
 
-/** Set pieces are one kick; throw-ins and turnovers are passing moves. */
-export const isMove = (s: PassageStart) => s === 'throwin' || s === 'regain';
+/** Set pieces are one kick; the rest are passing moves. All in the opposition half. */
+export const isMove = (s: PassageStart) => s === 'throwin' || s === 'regain' || s === 'counter' || s === 'press' || s === 'shortCorner';
 
-const WEIGHTS: Record<PassageStart, number> = { regain: 3, throwin: 2.5, freekick: 1.5, corner: 1.2, penalty: 0.5 };
+const WEIGHTS: Record<PassageStart, number> = {
+  regain: 2.2,
+  throwin: 1.8,
+  counter: 1.6,
+  press: 1.3,
+  shortCorner: 0.8,
+  freekick: 1.4,
+  wideFreekick: 0.9,
+  corner: 1.0,
+  penalty: 0.45,
+};
 
 export function randomStart(seed: number): PassageStart {
   const r = rng(seed * 31 + 7)();
@@ -85,9 +99,22 @@ export function pickCast(seed: number, squad: Player[], carrier: number, n: numb
 export function startBall(start: PassageStart, seed: number): V3 {
   const r = rng(seed * 7 + 1);
   const side = r() < 0.5 ? -1 : 1;
-  // Throw-in: taken short and quick, you pick it up just inside the touchline.
-  if (start === 'throwin') return ballAt(side * (30 + r() * 2), 26 + r() * 14);
-  return ballAt(side * r() * 14, 30 + r() * 10);
+  switch (start) {
+    // Throw-in: taken short and quick, you pick it up just inside the touchline.
+    case 'throwin':
+      return ballAt(side * (30 + r() * 2), 26 + r() * 14);
+    // Counter: you've broken from near halfway, runners flying.
+    case 'counter':
+      return ballAt(side * r() * 10, 40 + r() * 6);
+    // Pressed high: nicked off a defender 25-30 m out.
+    case 'press':
+      return ballAt(side * r() * 12, 24 + r() * 6);
+    // Short corner: rolled to you near the byline, to cut it back.
+    case 'shortCorner':
+      return ballAt(side * (27 + r() * 4), 2 + r() * 3);
+    default:
+      return ballAt(side * r() * 14, 30 + r() * 10);
+  }
 }
 
 /**
@@ -148,11 +175,31 @@ export function shotStep(seed: number, L: number, at: { x: number; z: number }):
   return toDrag(s);
 }
 
+const MOVE_TITLES: Partial<Record<PassageStart, string>> = {
+  throwin: 'THROW-IN',
+  regain: 'WON IT BACK!',
+  counter: 'COUNTER!',
+  press: 'PRESSED HIGH!',
+  shortCorner: 'SHORT CORNER',
+};
+
 /** The first step of a passage. Set pieces reuse the dedicated moments. */
 export function firstStep(start: PassageStart, seed: number, L: number, passes: number): ShotSetup {
+  if (start === 'wideFreekick') return wideFreeKick(seed, L);
   if (!isMove(start)) return generateMoment(start as MomentType, seed, L);
-  return passStep(seed, L, startBall(start, seed), passes === 1 ? 2 : 3, passes === 1, start === 'throwin' ? 'THROW-IN' : 'WON IT BACK!');
+  return passStep(seed, L, startBall(start, seed), passes === 1 ? 2 : 3, passes === 1, MOVE_TITLES[start]!);
+}
+
+/** A free kick out wide: whip it in for a header (the corner's runs, from a different spot). */
+function wideFreeKick(seed: number, L: number): ShotSetup {
+  const r = rng(seed * 19 + 7);
+  const side = r() < 0.5 ? -1 : 1;
+  const c = generateMoment('corner', seed, L);
+  const ball = ballAt(side * (18 + r() * 10), 18 + r() * 10);
+  const toGoal = norm(sub(v3(0, 0, 8), flat(ball)));
+  return { ...c, title: 'WIDE FREE KICK', ball, toGoal, distance: Math.hypot(ball.x, ball.z), view: { from: ball, dir: toGoal } };
 }
 
 /** How many passes before the chance. */
-export const passesFor = (seed: number) => (rng(seed * 3 + 11)() < 0.55 ? 2 : 1);
+export const passesFor = (seed: number, start?: PassageStart) =>
+  start === 'press' || start === 'shortCorner' ? 1 : rng(seed * 3 + 11)() < 0.55 ? 2 : 1;

@@ -59,7 +59,7 @@ describe('matchday', () => {
       expect(p.moments.length).toBeLessThanOrEqual(4);
       p.moments.forEach((m, i) => i && expect(m.minute).toBeGreaterThan(p.moments[i - 1].minute));
       expect(p.moments.filter((m) => m.start === 'penalty').length).toBeLessThanOrEqual(1);
-      p.moments.forEach((m) => m.mate && expect(['freekick', 'corner', 'penalty']).toContain(m.start));
+      p.moments.forEach((m) => m.mate && expect(['freekick', 'corner', 'penalty', 'wideFreekick']).toContain(m.start));
       const m = p.moments.filter((x) => x.mate).length;
       expect(m).toBeLessThanOrEqual(Math.floor(p.moments.length / 2));
       mates += m;
