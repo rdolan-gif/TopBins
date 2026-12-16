@@ -12,6 +12,7 @@ export interface Offer {
   wage: number; // £ a week
   years: number;
   outlook: string; // how the club's likely to do
+  tier?: number; // their division next season
   town?: string; // where they play
   miles?: number; // from your pub
 }

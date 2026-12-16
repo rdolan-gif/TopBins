@@ -4,6 +4,7 @@ import type { TeamKit } from '../game/look';
 import { pubTown } from '../sim/places';
 import { PubPicker, Title } from './Title';
 import { DrillEnd, energyTone } from './Week';
+import { TransferWindow } from './Transfers';
 import { energyWord } from '../sim/week';
 import { useCareer } from '../game/career';
 import { useGame } from '../game/store';
@@ -174,8 +175,8 @@ function SeasonReview() {
           Happy birthday: you turn <b>{career.age + 1}</b>.
         </p>
         <div className="row-actions">
-          <button className="btn go" onClick={() => (audio.unlock(), st.nextSeason())}>
-            Start season {season.year + 1} ▸
+          <button className="btn go" onClick={() => (audio.unlock(), st.openWindow())}>
+            Summer transfer window ▸
           </button>
         </div>
       </div>
@@ -475,6 +476,7 @@ export function Screens() {
   if (screen === 'pubs') return <PubPicker />;
   if (screen === 'home') return <Hub />;
   if (screen === 'drillEnd') return <DrillEnd />;
+  if (screen === 'window') return <TransferWindow />;
   if (screen === 'prematch') return <Prematch />;
   if (screen === 'interlude') return <Interlude />;
   if (screen === 'fulltime') return <Fulltime />;

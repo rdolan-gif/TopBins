@@ -4,6 +4,7 @@ import { contractOffers, Offer } from '../sim/contracts';
 import { pubTown } from '../sim/places';
 import { cardById, drawCard, effectTags, Effects, resolve } from '../sim/events';
 import { drillById, drillGrowth, ENERGY, SESSIONS, weeklyPay } from '../sim/week';
+import { Summer, summerWindow } from '../sim/transfers';
 import { generateClub } from '../sim/match';
 import { MatchContribution, matchGrowth, muscleFor, seasonGrowth, START_AGE, START_STATS, Stats } from '../sim/player';
 import { fate, Fate, newSeason, nextWorld, playRound, position, Season, seasonOver, startingWorld, World } from '../sim/season';
@@ -54,6 +55,8 @@ export interface CareerData {
   week: { sessions: number; card: string | null }; // sessions left before the next match; an event card waiting
   recentCards: string[]; // so the same thing doesn't keep happening
   best: Record<string, number>; // best drill scores
+  /** The summer transfer window, once the season's over: next season's divisions and who wants you. */
+  summer?: { seed: number; world: World; window: Summer; yearsLeft: number };
   begun?: boolean; // you've picked your pub (a career made only so the app has something to show is not begun)
   tutorial?: boolean; // the next match is your first: the coach talks you through it
 }
@@ -61,8 +64,12 @@ export interface CareerData {
 interface Career extends CareerData {
   /** After full time: your result into the table, the round simulated, stats grown. Returns the gains. */
   recordMatch: (score: [number, number], rating: number, c: MatchContribution) => Partial<Stats>;
-  /** Birthday, promotion or relegation, and a fresh fixture list. */
+  /** Birthday, promotion or relegation, and a fresh fixture list (staying put, or the new deal). */
   startNextSeason: () => void;
+  /** Season over: work out next season's divisions and who's bidding for you. */
+  openWindow: () => void;
+  /** Stay (null), sign the new deal, or move: then the new season starts. */
+  finishSummer: (choice: Offer | null) => void;
   /** After the pub league: the three League Two clubs who want you. */
   offers: () => Offer[];
   signContract: (offer: Offer) => void;
@@ -125,8 +132,8 @@ function load(): CareerData {
 
 function save(d: CareerData) {
   try {
-    const { v, club, world, contract, age, stats, season, log, history, begun, tutorial, energy, money, fame, morale, week, recentCards, best } = d;
-    localStorage.setItem(KEY, JSON.stringify({ v, club, world, contract, age, stats, season, log, history, begun, tutorial, energy, money, fame, morale, week, recentCards, best }));
+    const { v, club, world, contract, age, stats, season, log, history, begun, tutorial, energy, money, fame, morale, week, recentCards, best, summer } = d;
+    localStorage.setItem(KEY, JSON.stringify({ v, club, world, contract, age, stats, season, log, history, begun, tutorial, energy, money, fame, morale, week, recentCards, best, summer }));
   } catch {
     /* private mode: this session only */
   }
@@ -209,6 +216,8 @@ export const useCareer = create<Career>((set, get) => {
         season,
         log,
         energy: clamp(s.energy - ENERGY.match + ENERGY.weekly),
+        // Goals and big games get you noticed, more so the higher you play.
+        fame: clamp(s.fame + (0.35 * c.goals + 0.2 * c.assists + (rating >= 8 ? 1 : 0)) * (1 + 0.3 * s.season.tier)),
         money: s.money + weeklyPay(s.contract?.wage),
         week: { sessions: SESSIONS, card },
         recentCards: card ? [...s.recentCards, card].slice(-6) : s.recentCards,
@@ -221,19 +230,45 @@ export const useCareer = create<Career>((set, get) => {
       return gains;
     },
     startNextSeason: () => {
+      // Straight through the summer: stay if you can, otherwise take the new deal or the best bid.
+      get().openWindow();
+      const sm = get().summer;
+      if (!sm) return;
+      get().finishSummer(sm.yearsLeft > 0 ? null : (sm.window.renewal ?? sm.window.offers[0] ?? null));
+    },
+    openWindow: () => {
       const s = get();
-      if (!seasonOver(s.season) || s.season.tier === PUB_TIER) return;
-      const summary = summarise(s);
+      if (s.summer || !seasonOver(s.season) || s.season.tier === PUB_TIER) return;
       const seed = newSeed();
       const world = nextWorld(s.world, s.season, seed);
-      const tier = Number(Object.keys(world).find((t) => world[Number(t)].includes(s.club)));
+      const yearsLeft = (s.contract?.years ?? 1) - 1;
+      const sum = summarise(s);
+      const window = summerWindow({ club: s.club, world, seed, stats: s.stats, age: s.age, avgRating: sum.avgRating || 6, fame: s.fame, yearsLeft });
+      commit({ summer: { seed, world, window, yearsLeft } });
+    },
+    finishSummer: (choice) => {
+      const s = get();
+      const sm = s.summer;
+      if (!sm) return;
+      // Out of contract with nothing signed: not allowed.
+      if (!choice && sm.yearsLeft <= 0) return;
+      const club = choice ? choice.club : s.club;
+      const contract = choice ? { wage: choice.wage, years: choice.years } : { wage: s.contract?.wage ?? 0, years: sm.yearsLeft };
+      const tier = Number(Object.keys(sm.world).find((t) => sm.world[Number(t)].includes(club)));
       commit({
-        world,
+        club,
+        contract,
+        world: sm.world,
         age: s.age + 1,
         stats: seasonGrowth(s.stats, s.age),
-        season: newSeason(s.club, tier, s.season.year + 1, seed, world),
+        season: newSeason(club, tier, s.season.year + 1, sm.seed, sm.world),
         log: [],
-        history: [...s.history, summary],
+        history: [...s.history, summarise(s)],
+        summer: undefined,
+        week: { sessions: SESSIONS, card: null },
+        energy: ENERGY.max, // a summer off
+        // A move up (or a new deal) lifts you; staying after a bad season doesn't.
+        morale: clamp(s.morale + (choice ? 10 : 0)),
       });
     },
     offers: () => {

@@ -63,7 +63,11 @@ await page.waitForTimeout(500);
 await page.click('text=Season review');
 await page.waitForTimeout(800);
 await page.screenshot({ path: `${out}/s-5-season-end.png` });
-await page.click('text=Start season 2');
+await page.click('text=Summer transfer window');
+await page.waitForTimeout(800);
+await page.screenshot({ path: `${out}/s-5b-window.png` });
+// Stay if the contract runs on, otherwise take the club's new deal (or the first bid).
+await page.click((await page.$('.tw-stay')) ? '.tw-stay' : '.offer .btn >> nth=0');
 await page.waitForTimeout(800);
 await page.screenshot({ path: `${out}/s-6-home-season2.png` });
 const c = await page.evaluate(() => {

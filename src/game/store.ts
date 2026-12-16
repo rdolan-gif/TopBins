@@ -19,7 +19,7 @@ import { TEAM_KITS, TeamKit } from './look';
 /** 'contact': drag controls, after you pull back: the close-up of the ball, waiting for your tap.
  * 'live': open play running in the match engine (live.play) until your next decision. */
 export type Phase = 'aim' | 'power' | 'contact' | 'live' | 'runup' | 'cross' | 'flight' | 'result' | 'celebrate' | 'replay' | 'summary';
-export type Screen = 'title' | 'pubs' | 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime' | 'seasonEnd' | 'drillEnd';
+export type Screen = 'title' | 'pubs' | 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime' | 'seasonEnd' | 'drillEnd' | 'window';
 export type HubTab = 'home' | 'season' | 'train';
 
 export interface Kits {
@@ -137,6 +137,9 @@ interface GameState {
   startCareer: (pub: string) => void;
   openHub: (tab: HubTab) => void;
   nextSeason: () => void;
+  /** The summer transfer window after the season review; then stay, renew or move. */
+  openWindow: () => void;
+  finishSummer: (choice: Offer | null) => void;
   sign: (offer: Offer) => void;
   kickOff: () => void;
   playMoment: () => void;
@@ -605,6 +608,15 @@ export const useGame = create<GameState>((set, get) => {
     },
     nextSeason: () => {
       useCareer.getState().startNextSeason();
+      const club = careerClub();
+      set({ club, league: club.tier, screen: 'home', hubTab: 'home', match: null });
+    },
+    openWindow: () => {
+      useCareer.getState().openWindow();
+      set({ screen: 'window', match: null });
+    },
+    finishSummer: (choice) => {
+      useCareer.getState().finishSummer(choice);
       const club = careerClub();
       set({ club, league: club.tier, screen: 'home', hubTab: 'home', match: null });
     },

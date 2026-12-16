@@ -33,6 +33,11 @@ export function WeekPanel() {
         <span className="wp-title">This week</span>
         <span className="wp-money">£{c.money.toLocaleString()}</span>
       </div>
+      <div className="wp-contract">
+        {c.contract
+          ? `Contract: £${c.contract.wage.toLocaleString()} a week · ${c.contract.years <= 1 ? 'up this summer' : `${c.contract.years} seasons left`}`
+          : 'No contract: playing for petrol money'}
+      </div>
       <Meter label="Energy" value={c.energy} word={energyWord(c.energy)} tone={energyTone(c.energy)} />
       <Meter label="Morale" value={c.morale} tone={c.morale >= 50 ? 'good' : 'ok'} />
       <Meter label="Fame" value={c.fame} tone="fame" />

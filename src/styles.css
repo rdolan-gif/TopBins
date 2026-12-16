@@ -2754,3 +2754,46 @@ table.league tr.opp {
   background: #ffe0e6;
   color: #b0103a;
 }
+
+/* Summer transfer window */
+.tw-me {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 3px solid var(--navy);
+  border-radius: 16px;
+  background: #f3f6ff;
+}
+.tw-me-text {
+  min-width: 0;
+}
+.tw-contract {
+  margin-top: 3px;
+  font-weight: 900;
+  font-size: 13px;
+  color: #1b8a3a;
+}
+.tw-contract.warn {
+  color: #c27a00;
+}
+.tw-contract.bad {
+  color: #d1123f;
+}
+.tw-stay {
+  width: 100%;
+  flex: none;
+  height: 50px;
+  margin-top: 10px;
+}
+.tw-locked {
+  margin-top: 10px;
+}
+
+.wp-contract {
+  font-size: 12px;
+  font-weight: 800;
+  opacity: 0.7;
+  margin: -2px 0 6px;
+}
