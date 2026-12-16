@@ -20,7 +20,7 @@ Genre inspirations: mobile football career and set-piece games, with management-
 
 ```
 Calendar day → spend energy (train / rest / social / media / events)
-            → MATCH DAY → play your 3–6 moments → match result and rating
+            → MATCH DAY → play 2–4 moments against a target → match result and rating
             → rewards (XP, money, fame, form) → transfer, contract and event cards
             → next day ... season end → awards, contract talks, ageing
             → retirement or career-ending event → career card → meta unlocks → new run
@@ -45,9 +45,19 @@ A full season is meant to be deep: it takes several sessions, with energy as the
 | **Cutback / volley** | The ball arrives across you: timing window on first-time contact. |
 | **Counter-attack pass** | Choose and weight a pass into a teammate's run (assist chance). |
 
-Each match gives you 3–6 moments, depending on your role and minutes, the match situation and traits. Scenarios scale in difficulty with your league level.
+Each match gives you 2–4 moments (see *Matchday* below). Scenarios scale in difficulty with your league level and the opponent's strength.
 
 ### Controls (one-handed, portrait)
+
+The control scheme depends on the scenario:
+
+| Scenario | Controls |
+|---|---|
+| Free kick, penalty, corner delivery | **Set-piece controls** (below): aim, contact point, power meter. Time to think. |
+| Header, volley | **Timing:** aim, then tap as the cross arrives. |
+| Edge of the box, 1-on-1, through ball | **Draw to shoot:** swipe a line from the ball. Where the line ends is the target, its bulge sets the curl, and its speed sets the power (too fast or too slow sprays it). Quick, under pressure. |
+
+Set-piece controls:
 
 1. **Direction:** drag to aim. A short trajectory preview shows only the first few metres, so you can't fully see the curve.
 2. **Contact point:** tap a spot on a ball widget:
@@ -88,10 +98,16 @@ The same inputs always produce the same flight, so players can learn and master 
 - **Streaks:** consecutive goals across moments or matches build a "hot streak" with a visible flame on the player and widened sweet spots.
 - **Celebrations:** unlockable, chosen before the match or picked at random.
 
+### Matchday
+
+- You get **2–4 moments**, more against stronger opponents (later also by cup stage: a final is 4).
+- The opponent's goals are fixed before kick-off, so the match has a clear **target**: e.g. *4 moments, score 3 to win, 2 to draw*. With N moments the opponent scores max(1, N − 2). Each moment you complete (goal or assist) is a goal for your side, so the score reflects the target exactly.
+- **You don't only play as yourself.** Up to half the moments are played as a teammate (shown as "Play as #8 Ben Varga"). Teammates' goals count for the result but only a little for your rating.
+- The pre-match screen shows the target; progress pips (one per moment, the winning one ringed) show it during the match.
+
 ### Match result
 
-The rest of the match is simulated around your moments. Your goals and assists count for real. The team strengths and your contributions decide the final score. You get a **match rating (1–10)**, and it drives:
-- selection (start, bench or dropped)
+The clock runs between your moments with a ticker of goals. You get a **match rating (1–10)**, weighted to your own moments, and it drives: - selection (start, bench or dropped)
 - manager trust
 - form
 - transfer interest
@@ -183,7 +199,8 @@ The rest of the match is simulated around your moments. Your goals and assists c
 ## 8. World
 
 - **Real countries, invented clubs:** about 8 leagues (England, Spain, Italy, Germany, France, the Netherlands, Portugal, plus a "rest of the world" league), 2 divisions in England.
-- **Fully original club names, crests and kits,** generated from parts (crest shapes, stripes, sashes and hoops, colour pairs). No lookalike names of real clubs.
+- **Parody clubs:** real clubs with a comic twist on the name (Manchester Hasbeens, Liverpoor, Arsenull, Real Ale Madrid), in their recognisable colours and patterns, with a generic crest silhouette (shield, round, pointed, oval, diamond, ornate) and initials. No copied crest artwork, logos or sponsor marks. Names stay clean (no crude puns). The list is in `src/sim/clubs.ts`, five tiers from Sunday League to the Top Flight.
+- *Legal note:* parody names are common in football games, but before a store release or monetisation, have the list checked; if needed, swap to fully invented names (the data format allows it).
 - **Fictional competitions:** a domestic cup, a continental cup, a world tournament.
 - **Generated players and managers:** names from per-country name lists, with generated faces and appearance.
 
@@ -228,7 +245,7 @@ The rest of the match is simulated around your moments. Your goals and assists c
    - goal detection, the slow-motion goal moment and a replay
    - *Must feel great before anything else is built.*
 2. **All scenario types:** penalty, corner (taking and heading), 1-on-1, edge of the box, cutback volley, pass-to-assist. Difficulty scaling.
-3. **Player and match:** procedural characters with animations, kits, the match flow (3–6 moments plus a simulated result), match rating, celebrations.
+3. **Player and match:** procedural characters with animations, kits, the match flow (2–4 moments with a win/draw target, some played as a teammate), match rating, celebrations.
 4. **Career loop:** calendar, energy, training drills, XP and stats, traits, selection, contracts and transfers, ageing, season end.
 5. **World:** leagues, generated clubs and players, table and fixtures, cups, the national team.
 6. **Off-pitch life:** money, shop (cars, houses, pets), partners, social events, agent, media, event cards.

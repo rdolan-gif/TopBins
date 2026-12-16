@@ -17,6 +17,14 @@ import { ballTexture } from './textures';
 /** Your look, in your club's colours (keeping your own shirt number). */
 export const inKit = (look: Look, kit: TeamKit): Look => ({ ...look, kit: { ...kit, number: look.kit.number } });
 
+/** Whoever you're controlling: you, or the teammate this match moment belongs to. */
+export function useHeroLook(): Look {
+  const mine = useProfile((s) => s.look);
+  const kit = useGame((s) => s.kits.mine);
+  const mate = useGame((s) => s.mate);
+  return useMemo(() => (mate ? randomLook(mate.seed, kit, { number: mate.number }) : inKit(mine, kit)), [mine, kit, mate]);
+}
+
 const UP = new THREE.Vector3(0, 1, 0);
 const tmpV = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
@@ -259,9 +267,8 @@ function poseStrike(r: Rig, ft: number) {
 }
 
 export function Taker() {
-  const look = useProfile((s) => s.look);
-  const kit = useGame((s) => s.kits.mine);
-  const rig = useMemo(() => buildCharacter(inKit(look, kit)), [look, kit]);
+  const look = useHeroLook();
+  const rig = useMemo(() => buildCharacter(look), [look]);
   useEffect(() => () => disposeRig(rig), [rig]);
   const blob = useMemo(() => makeBlob(1.1), []);
   useFrame(() => {
@@ -579,17 +586,17 @@ function poseTackle(r: Rig) {
 export function Movers() {
   const kickNo = useGame((s) => s.kickNo);
   const setup = useGame((s) => s.setup);
-  const mine = useProfile((s) => s.look);
+  const hero = useHeroLook();
   const kits = useGame((s) => s.kits);
   const rigs = useMemo(
     () =>
       setup.movers.map((m, i) => {
-        if (m.role === 'hero') return buildCharacter(inKit(mine, kits.mine));
+        if (m.role === 'hero') return buildCharacter(hero);
         const kit = m.role === 'def' ? kits.opp : kits.mine;
         return buildCharacter(randomLook(setup.seed * 17 + i * 101, kit));
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [kickNo, setup, mine, kits],
+    [kickNo, setup, hero, kits],
   );
   const blobs = useMemo(() => rigs.map(() => makeBlob(1)), [rigs]);
   useEffect(() => () => rigs.forEach(disposeRig), [rigs]);

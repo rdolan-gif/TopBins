@@ -5,6 +5,7 @@ import { live } from '../game/live';
 import { ballAt } from '../game/playback';
 import { useProfile } from '../game/profile';
 import { useGame } from '../game/store';
+import { useHeroLook } from './Actors';
 import { buildCharacter, disposeRig, resetPose, Rig } from './character';
 
 // Goal celebrations: you peel away toward the stand behind the goal and do your thing.
@@ -126,10 +127,9 @@ export function celebrationCamera(t: number, heroPos: THREE.Vector3, side: numbe
 export const celebState = { pos: new THREE.Vector3(), side: 1, id: 'slide' as CelebrationId };
 
 export function Celebration() {
-  const look = useProfile((s) => s.look);
+  const look = useHeroLook();
   const choice = useProfile((s) => s.celebration);
-  const kit = useGame((s) => s.kits.mine);
-  const rig = useMemo(() => buildCharacter({ ...look, kit: { ...kit, number: look.kit.number } }), [look, kit]);
+  const rig = useMemo(() => buildCharacter(look), [look]);
   useEffect(() => () => disposeRig(rig), [rig]);
   const camAt = useMemo(() => new THREE.Vector3(), []);
   useFrame((_, dt) => {
@@ -140,7 +140,7 @@ export function Celebration() {
     live.celebT += Math.min(dt, 1 / 20);
     if (live.celebT < 0.02) {
       const ids = ['slide', 'aeroplane', 'badge', 'shush'] as CelebrationId[];
-      celebState.id = choice === 'random' ? ids[Math.floor(Math.random() * ids.length)] : choice;
+      celebState.id = choice === 'random' || s.mate ? ids[Math.floor(Math.random() * ids.length)] : choice;
     }
     const { from, to, side } = celebrationPath();
     celebState.side = side;

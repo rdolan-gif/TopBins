@@ -26,7 +26,8 @@ while (true) {
   await page.screenshot({ path: `${out}/match-2-interlude-${i}.png` });
   await page.click('.next-moment .btn');
   await page.waitForTimeout(1200);
-  const score = process.env.MISS ? false : i % 2 === 0; // score every other moment
+  const score = process.env.MISS ? false : i !== 1; // miss the second moment only
+  await page.screenshot({ path: `${out}/match-2b-play-${i}.png` });
   await page.evaluate((score) => {
     const { useGame, simulateShot } = window.__topbins;
     const s = useGame.getState();

@@ -311,7 +311,7 @@ function PressureBar() {
   }, [active, window]);
   if (!active) return null;
   return (
-    <div className="pressure" role="timer" aria-label="Time before you're closed down">
+    <div className={`pressure ${useGame.getState().match ? 'low' : ''}`} role="timer" aria-label="Time before you're closed down">
       <div className="pressure-label">CLOSING IN</div>
       <div className="pressure-track">
         <div ref={bar} className="pressure-fill" />
@@ -400,6 +400,7 @@ function TopBar() {
   const shots = useGame((s) => s.shots);
   const league = useGame((s) => s.league);
   const inMatch = useGame((s) => !!s.match);
+  const mate = useGame((s) => s.mate);
   const [muted, setMuted] = useState(false);
   return (
     <div className="topbar">
@@ -411,6 +412,11 @@ function TopBar() {
         {inMatch && <LiveScore />}
         <div className="moment">{setup.title}</div>
         <div className="dist">{setup.type === 'corner' || setup.type === 'pass' || inMatch ? '' : `${setup.distance.toFixed(0)}m`}</div>
+        {mate && (
+          <div className="playing-as">
+            Playing as #{mate.number} {mate.name}
+          </div>
+        )}
         <div className="sub">
           {subtitle(setup)}
           {inMatch ? '' : ` · L${league} ▾`}

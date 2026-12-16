@@ -1281,3 +1281,118 @@ body,
     opacity: 0;
   }
 }
+
+/* Matchday: crests, objective, progress pips */
+.badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.club-card .crest {
+  flex: none;
+}
+.objective {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 10px 0 4px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--navy);
+  color: #fff;
+}
+.obj-big {
+  font-family: var(--display);
+  font-size: 22px;
+}
+.obj-rows {
+  display: flex;
+  flex-direction: column;
+  font-weight: 800;
+  font-size: 14px;
+  line-height: 1.25;
+}
+.obj-rows b {
+  font-family: var(--display);
+  color: var(--yellow);
+  font-size: 17px;
+}
+.obj-rows .draw {
+  opacity: 0.75;
+}
+.pips {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: 6px auto 0;
+}
+.pip {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-family: var(--display);
+  font-size: 12px;
+  background: #e6e9f2;
+  color: var(--navy);
+  border: 2px solid #c7cde0;
+}
+.pip.target {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--yellow);
+}
+.pip.now {
+  border-color: var(--navy);
+  background: #fff8d6;
+}
+.pip.ok {
+  background: #2fbf71;
+  border-color: #1d8a50;
+  color: #fff;
+}
+.pip.x {
+  background: #ff6b81;
+  border-color: #c9324a;
+  color: #fff;
+}
+.pip-k {
+  font-weight: 800;
+  font-size: 12px;
+  margin-left: 4px;
+  opacity: 0.75;
+}
+.pips.win .pip-k {
+  color: #1d8a50;
+  opacity: 1;
+}
+.center-info .pips {
+  margin-top: 0;
+  gap: 3px;
+}
+.center-info .pip {
+  width: 16px;
+  height: 16px;
+  font-size: 9px;
+  border-width: 1.5px;
+}
+.center-info .pip.target {
+  box-shadow: 0 0 0 1.5px var(--yellow);
+}
+.center-info .pip-k {
+  display: none;
+}
+.playing-as {
+  display: inline-block;
+  margin: 2px auto 0;
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: var(--yellow);
+  color: var(--navy);
+  font-weight: 800;
+  font-size: 11px;
+}
+.pressure.low {
+  top: calc(132px + var(--safe-top));
+}

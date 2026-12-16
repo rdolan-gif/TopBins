@@ -3,9 +3,10 @@ import { audio } from '../game/audio';
 import type { TeamKit } from '../game/look';
 import { CelebrationChoice, useProfile } from '../game/profile';
 import { useGame } from '../game/store';
-import { matchRating, scoreAt } from '../sim/match';
+import { completed, MatchPlan, matchRating, Outcome, scoreAt } from '../sim/match';
 import { MOMENT_NAMES } from '../sim/moments';
 import { CELEBRATIONS } from '../scene/Celebration';
+import { Crest } from './Crest';
 
 // The match wrapper around the moments: home, pre-match, the ticker between your moments,
 // and full time with your rating.
@@ -71,7 +72,8 @@ function Home() {
         BINS
       </div>
       <div className="club-card">
-        <Shirt kit={club.kit} size={64} number={useProfile.getState().look.kit.number} />
+        <Crest club={club} size={48} />
+        <Shirt kit={club.kit} size={56} number={useProfile.getState().look.kit.number} />
         <div>
           <div className="club-name">{club.name}</div>
           <div className="club-sub">
@@ -101,14 +103,17 @@ function Fixture({ compact = false }: { compact?: boolean }) {
   const away = plan.youAreHome ? plan.opp : plan.you;
   return (
     <div className={`fixture ${compact ? 'compact' : ''}`}>
-      <div className="team">
-        <Shirt kit={home.kit} size={compact ? 40 : 58} />
-        <div className={`team-name ${home === plan.you ? 'you' : ''}`}>{home.name}</div>
-      </div>
-      <div className="vs">v</div>
-      <div className="team">
-        <Shirt kit={away.kit} size={compact ? 40 : 58} />
-        <div className={`team-name ${away === plan.you ? 'you' : ''}`}>{away.name}</div>
+      {[home, away].map((c, i) => (
+        <div key={c.name} className="team" style={{ gridColumn: i ? 3 : 1, gridRow: 1 }}>
+          <div className="badges">
+            <Crest club={c} size={compact ? 30 : 44} />
+            <Shirt kit={c.kit} size={compact ? 34 : 50} />
+          </div>
+          <div className={`team-name ${c === plan.you ? 'you' : ''}`}>{c.name}</div>
+        </div>
+      ))}
+      <div className="vs" style={{ gridColumn: 2, gridRow: 1 }}>
+        v
       </div>
     </div>
   );
@@ -124,8 +129,22 @@ function Prematch() {
       <div className="panel">
         <div className="eyebrow">{LEAGUES[league - 1]} · {match.plan.youAreHome ? 'Home' : 'Away'}</div>
         <Fixture />
+        <div className="objective">
+          <div className="obj-big">
+            {match.plan.moments.length} moments
+          </div>
+          <div className="obj-rows">
+            <span className="win">
+              Score <b>{match.plan.toWin}</b> to win
+            </span>
+            <span className="draw">
+              <b>{match.plan.toDraw}</b> to draw
+            </span>
+          </div>
+        </div>
         <p className="blurb">
-          You'll get <b>{match.plan.moments.length} big moments</b> in this match. Take your chances: your goals and assists decide the result and your rating.
+          {match.plan.opp.name} will score {match.plan.oppGoals.length === 1 ? 'once' : `${match.plan.oppGoals.length} times`}. Every moment you finish is a goal for us
+          {match.plan.moments.some((m) => m.mate) ? ', and some you play as a teammate' : ''}.
         </p>
         <h3>League level</h3>
         <div className="opt-row">
@@ -165,6 +184,28 @@ function Prematch() {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Progress towards the target: one pip per moment. */
+export function Pips({ plan, outcomes, idx }: { plan: MatchPlan; outcomes: Outcome[]; idx: number }) {
+  const done = outcomes.filter(completed).length;
+  const status = done >= plan.toWin ? 'win' : done >= plan.toDraw && outcomes.length === plan.moments.length ? 'draw' : '';
+  return (
+    <div className={`pips ${status}`} aria-label={`${done} of ${plan.moments.length} done, ${plan.toWin} to win`}>
+      {plan.moments.map((m, i) => {
+        const o = outcomes[i];
+        const cls = o ? (completed(o) ? 'ok' : 'x') : i === idx ? 'now' : '';
+        return (
+          <span key={i} className={`pip ${cls} ${i + 1 === plan.toWin ? 'target' : ''}`} title={m.mate ? m.mate.name : 'You'}>
+            {o ? (completed(o) ? '✓' : '✕') : m.mate ? m.mate.number : '★'}
+          </span>
+        );
+      })}
+      <span className="pip-k">
+        {done}/{plan.toWin} to win
+      </span>
     </div>
   );
 }
@@ -229,6 +270,7 @@ function Interlude() {
       <div className="panel">
         <Fixture compact />
         <Scoreboard minute={minute} />
+        <Pips plan={match.plan} outcomes={match.outcomes} idx={match.idx} />
         <ul className="ticker">
           {ticker.length === 0 && <li className="quiet">{minute === 0 ? 'Kick-off…' : 'Cagey start…'}</li>}
           {[...ticker].reverse().map((t, i) => (
@@ -241,7 +283,7 @@ function Interlude() {
           <div className={`next-moment ${arrived ? 'ready' : ''}`}>
             <div className="nm-min">{next.minute}'</div>
             <div className="nm-text">
-              <div className="nm-k">Your moment</div>
+              <div className="nm-k">{next.mate ? `Play as #${next.mate.number} ${next.mate.name}` : 'Your moment'}</div>
               <div className="nm-type">{MOMENT_NAMES[next.type]}</div>
             </div>
             <button className="btn go" disabled={!arrived} onClick={() => (audio.unlock(), st.playMoment())}>
@@ -249,9 +291,6 @@ function Interlude() {
             </button>
           </div>
         )}
-        <div className="moments-left">
-          Moment {match.idx + 1} of {match.plan.moments.length}
-        </div>
       </div>
     </div>
   );
@@ -274,6 +313,7 @@ function Fulltime() {
         <div className="eyebrow">Full time</div>
         <Fixture compact />
         <Scoreboard minute={90} />
+        <Pips plan={plan} outcomes={outcomes} idx={-1} />
         <div className={`result-chip ${rating.result}`}>{rating.result === 'win' ? 'WIN' : rating.result === 'loss' ? 'DEFEAT' : 'DRAW'}</div>
         <div className="rating-row">
           <div className={`rating ${ratingClass}`} aria-label={`Match rating ${rating.rating.toFixed(1)}`}>
@@ -283,7 +323,7 @@ function Fulltime() {
             <div className="rating-k">Match rating</div>
             {rating.potm && <div className="potm">Player of the match</div>}
             <div className="stat-line">
-              {rating.goals} goals · {rating.assists} assists · {rating.onTarget}/{rating.chances} on target
+              {rating.goals} goal{rating.goals === 1 ? '' : 's'} · {rating.assists} assist{rating.assists === 1 ? '' : 's'} · {rating.onTarget}/{rating.chances} on target{rating.chances < outcomes.length ? ` · team ${rating.completed}/${outcomes.length}` : ''}
             </div>
           </div>
         </div>
@@ -328,5 +368,10 @@ export function LiveScore() {
   const match = useGame((s) => s.match);
   if (!match) return null;
   const m = match.plan.moments[Math.min(match.idx, match.plan.moments.length - 1)];
-  return <Scoreboard minute={m.minute} />;
+  return (
+    <>
+      <Scoreboard minute={m.minute} />
+      <Pips plan={match.plan} outcomes={match.outcomes} idx={match.idx} />
+    </>
+  );
 }

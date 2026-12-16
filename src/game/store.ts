@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { DEG } from '../sim/math';
-import { Club, generateClub, MatchPlan, Outcome, planMatch } from '../sim/match';
+import { Club, generateClub, Mate, MatchPlan, Outcome, planMatch } from '../sim/match';
 import { generateMoment, randomMomentType } from '../sim/moments';
 import { MomentType, ShotInput, ShotRecord, ShotSetup, simulateShot, solveAim, Tier } from '../sim/shot';
 import { live } from './live';
@@ -54,6 +54,7 @@ interface GameState {
   kickNo: number;
   perfect: boolean | null;
   practiceOpen: boolean;
+  mate: Mate | null; // in a match, the teammate you're playing as for this moment
 
   setAim: (yaw: number, elev: number) => void;
   setContact: (x: number, y: number) => void;
@@ -172,6 +173,7 @@ export const useGame = create<GameState>((set, get) => {
     shots: 0,
     kickNo: 1,
     practiceOpen: false,
+    mate: null,
 
     setAim: (yaw, elev) => {
       live.aimDirty = true;
@@ -273,7 +275,7 @@ export const useGame = create<GameState>((set, get) => {
       if (best !== s.best) saveVal('topbins.best', best);
       if (s.match) {
         const m = s.match.plan.moments[s.match.idx];
-        const outcome: Outcome = { minute: m.minute, type: m.type, tier: r.tier, label: r.label, goal: r.isGoal && !r.assist, assist: r.assist };
+        const outcome: Outcome = { minute: m.minute, type: m.type, tier: r.tier, label: r.label, goal: r.isGoal && !r.assist, assist: r.assist, mate: m.mate?.name ?? null };
         set({ match: { ...s.match, outcomes: [...s.match.outcomes, outcome] } });
       }
       set({
@@ -317,22 +319,22 @@ export const useGame = create<GameState>((set, get) => {
       const s = get();
       resetLive();
       live.netHits.length = 0;
-      set({ screen: 'play', match: null, kits: PRACTICE_KITS, mode, league, practiceOpen: false, ...freshKick(newSeed(), s.streak, mode, league), kickNo: s.kickNo + 1 });
+      set({ screen: 'play', match: null, mate: null, kits: PRACTICE_KITS, mode, league, practiceOpen: false, ...freshKick(newSeed(), s.streak, mode, league), kickNo: s.kickNo + 1 });
     },
     openPractice: (open) => set({ practiceOpen: open }),
     goHome: () => {
       resetLive();
-      set({ screen: 'home', match: null, practiceOpen: false });
+      set({ screen: 'home', match: null, practiceOpen: false, mate: null });
     },
     startPractice: () => {
       const s = get();
       resetLive();
       live.netHits.length = 0;
-      set({ screen: 'play', match: null, kits: PRACTICE_KITS, ...freshKick(newSeed(), s.streak, s.mode, s.league), kickNo: s.kickNo + 1 });
+      set({ screen: 'play', match: null, mate: null, kits: PRACTICE_KITS, ...freshKick(newSeed(), s.streak, s.mode, s.league), kickNo: s.kickNo + 1 });
     },
     newMatch: () => {
       const s = get();
-      const club = s.club.tier === s.league ? s.club : { ...s.club, tier: s.league };
+      const club = s.club.tier === s.league ? s.club : loadClub(s.league);
       const plan = planMatch(newSeed(), club);
       set({
         club,
@@ -352,6 +354,7 @@ export const useGame = create<GameState>((set, get) => {
       const contact = m.type === 'corner' ? { x: 0.5, y: -0.1 } : m.type === 'header' || m.type === 'pass' ? { x: 0, y: 0 } : { x: 0.45, y: 0 };
       set({
         screen: 'play',
+        mate: m.mate,
         seed: m.seed,
         setup,
         yaw: 0,

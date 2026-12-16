@@ -1,28 +1,22 @@
-// A match: your 3-6 moments placed in a simulated 90 minutes (DESIGN.md section 3,
-// "Match result"). Deterministic from a seed. No React, no Three.js.
+// A match: 2-4 moments against a parody club, with a target to hit (DESIGN.md section 3,
+// "Matchday"). Deterministic from a seed. No React, no Three.js.
 
 import type { Pattern, TeamKit } from '../game/look';
+import { CLUBS, ClubDef, colourDist, CrestShape } from './clubs';
 import { rng } from './math';
 import { randomMomentType } from './moments';
 import type { MomentType, Tier } from './shot';
 
 // ---------------------------------------------------------------------------
-// Clubs (fictional names, kits built from parts)
-
-const PLACES = [
-  'Brackwell', 'Copperton', 'Dunmere', 'Gallowmere', 'Harrowick', 'Kestlebury', 'Loxford', 'Marrowfield', 'Ondersby', 'Pellingham',
-  'Quarrowdale', 'Rookhaven', 'Stanwick', 'Tellbury', 'Wexmoor', 'Yarrowby', 'Ashcombe Vale', 'Fernhollow', 'Grimsditch', 'Holloway Mill',
-  'Inchfield', 'Jessop Green', 'Kilnbridge', 'Lantern Bay', 'Mossgate', 'Netherby Cross', 'Oxtail Lane', 'Pinchbeck Moor',
-];
-const SUFFIX = ['Town', 'Rovers', 'Athletic', 'United', 'Wanderers', 'Albion', 'City', 'Harriers', 'Rangers', 'Villa', 'Celtic', 'Orient'];
-const COLOURS = ['#ff3d6e', '#2e7cff', '#ffcc00', '#1d1d3a', '#ffffff', '#00c2a8', '#ff7a00', '#9b5cff', '#c8102e', '#1b8a3a', '#6cace4', '#7a1f3d'];
-const PATTERNS: Pattern[] = ['plain', 'plain', 'stripes', 'hoops', 'halves', 'sash', 'sleeves', 'band'];
+// Clubs (parody versions of real clubs, see clubs.ts)
 
 export interface Club {
   name: string;
   short: string; // 3-letter scoreboard code
   kit: TeamKit;
   keeperKit: TeamKit;
+  crest: CrestShape;
+  colours: [string, string]; // crest colours (home colours, even when wearing the change strip)
   strength: number; // 0..1 within the tier
   tier: number; // 1..5
 }
@@ -33,50 +27,65 @@ const contrast = (hex: string) => {
   return lum > 150 ? '#1d1d3a' : '#ffffff';
 };
 
+const BIG: Pattern[] = ['stripes', 'hoops', 'halves'];
+/** The colours you'd notice on a pitch: the base colour, plus the second one for busy patterns. */
+const looks = (k: TeamKit) => (BIG.includes(k.pattern) ? [k.primary, k.secondary] : [k.primary]);
+export const kitsClash = (a: TeamKit, b: TeamKit) => looks(a).some((x) => looks(b).some((y) => colourDist(x, y) < 70));
+
+function homeKit(d: ClubDef): TeamKit {
+  return { pattern: d.pattern, primary: d.primary, secondary: d.secondary, shorts: d.shorts, socks: d.socks, sockBand: d.secondary, numberColor: contrast(d.primary) };
+}
+
+function awayKit(d: ClubDef, alt?: string): TeamKit {
+  const c = alt ?? d.away ?? '#ffffff';
+  return { pattern: 'band', primary: c, secondary: d.primary, shorts: c, socks: c, sockBand: d.primary, numberColor: contrast(c) };
+}
+
+export function clubsInTier(tier: number) {
+  return CLUBS[Math.max(1, Math.min(5, tier))];
+}
+
+/** Pick a club from the tier by seed. Opponents avoid you and change strip if the kits clash. */
 export function generateClub(seed: number, tier: number, avoid?: Club): Club {
   const r = rng(seed * 2246822519 + 3);
-  let name = '';
-  for (let i = 0; i < 10; i++) {
-    name = `${PLACES[Math.floor(r() * PLACES.length)]} ${SUFFIX[Math.floor(r() * SUFFIX.length)]}`;
-    if (!avoid || avoid.name !== name) break;
+  const list = clubsInTier(tier);
+  let d = list[Math.floor(r() * list.length)];
+  for (let i = 0; i < 20 && avoid && d.name === avoid.name; i++) d = list[Math.floor(r() * list.length)];
+  let kit = homeKit(d);
+  if (avoid && kitsClash(kit, avoid.kit)) {
+    kit = awayKit(d);
+    for (const alt of ['#ffffff', '#ffd400', '#1d1d3a', '#6cabdd', '#ff7a00']) {
+      if (!kitsClash(kit, avoid.kit)) break;
+      kit = awayKit(d, alt);
+    }
   }
-  const words = name.replace(/[^A-Za-z ]/g, '').split(' ');
-  const short = (words.length > 2 ? words[0][0] + words[1][0] + words[2][0] : words[0].slice(0, 3)).toUpperCase();
-  let primary = COLOURS[Math.floor(r() * COLOURS.length)];
-  // Opponents must be easy to tell apart from your side.
-  for (let i = 0; i < 10 && avoid && (primary === avoid.kit.primary || primary === avoid.kit.secondary); i++) primary = COLOURS[Math.floor(r() * COLOURS.length)];
-  let secondary = COLOURS[Math.floor(r() * COLOURS.length)];
-  for (let i = 0; i < 10 && secondary === primary; i++) secondary = COLOURS[Math.floor(r() * COLOURS.length)];
-  const pattern = PATTERNS[Math.floor(r() * PATTERNS.length)];
-  const kit: TeamKit = {
-    pattern,
-    primary,
-    secondary,
-    shorts: r() < 0.5 ? secondary : primary === '#1d1d3a' ? '#ffffff' : '#1d1d3a',
-    socks: r() < 0.6 ? primary : secondary,
-    sockBand: secondary,
-    numberColor: contrast(primary),
-  };
-  const gk = ['#c6ff00', '#ff7a00', '#9b5cff', '#00c2a8', '#ff3d6e'].find((c) => c !== primary && c !== avoid?.kit.primary) ?? '#c6ff00';
+  const gk = ['#c6ff00', '#ff7a00', '#9b5cff', '#00c2a8', '#ff3d6e'].find((c) => colourDist(c, kit.primary) > 90 && (!avoid || colourDist(c, avoid.kit.primary) > 90)) ?? '#c6ff00';
   const keeperKit: TeamKit = { pattern: 'band', primary: gk, secondary: '#1d1d3a', shorts: '#1d1d3a', socks: gk, sockBand: '#1d1d3a', numberColor: '#1d1d3a' };
-  return { name, short, kit, keeperKit, strength: 0.35 + r() * 0.3, tier };
+  return { name: d.name, short: d.short, kit, keeperKit, crest: d.crest, colours: [d.primary, d.secondary], strength: d.strength, tier };
 }
 
 // ---------------------------------------------------------------------------
-// Plan
+// Plan: 2-4 moments, a target to hit (DESIGN.md section 3, "Matchday")
 
 const FIRST = ['Jake', 'Tom', 'Ollie', 'Kai', 'Marcus', 'Leon', 'Danny', 'Ryan', 'Theo', 'Sami', 'Luca', 'Ben', 'Callum', 'Jordan', 'Ade', 'Reece', 'Mo', 'Harvey'];
 const LAST = ['Pike', 'Hollins', 'Mbeki', 'Doyle', 'Varga', 'Okafor', 'Price', 'Sato', 'Lund', 'Quinn', 'Ferris', 'Abara', 'Kowal', 'Brannigan', 'Nyland', 'Tully', 'Castell', 'Mercer'];
+
+/** A teammate you take control of for one moment. */
+export interface Mate {
+  name: string;
+  number: number;
+  seed: number; // look
+}
 
 export interface PlannedMoment {
   minute: number;
   type: MomentType;
   seed: number;
+  mate: Mate | null; // null: it's you
 }
 
-export interface BgGoal {
+export interface OppGoal {
   minute: number;
-  forYou: boolean; // your team scored it
   scorer: string;
 }
 
@@ -87,45 +96,52 @@ export interface MatchPlan {
   youAreHome: boolean;
   level: number; // 0..1 difficulty for the moments
   moments: PlannedMoment[];
-  bg: BgGoal[]; // goals that happen without you
+  oppGoals: OppGoal[]; // they score these whatever happens
+  toWin: number; // moments to complete for a win
+  toDraw: number;
 }
 
-/** Expected goals for a side from the strength balance (plus a little home advantage). */
-function lambda(mine: number, theirs: number, home: boolean) {
-  return 1.05 * (2 * mine) / (mine + theirs) + (home ? 0.15 : 0);
-}
-
-function poissonMinutes(r: () => number, lam: number) {
-  const out: number[] = [];
-  for (let m = 1; m <= 90; m++) if (r() < lam / 90) out.push(m);
-  return out;
+/** How many moments you get: more against stronger sides (they score more too). */
+export function momentCount(you: Club, opp: Club) {
+  const d = opp.strength - you.strength;
+  return d < -0.12 ? 2 : d < 0.08 ? 3 : 4;
 }
 
 export function planMatch(seed: number, you: Club, oppSeed = seed + 1): MatchPlan {
   const r = rng(seed * 97 + 11);
   const opp = generateClub(oppSeed, you.tier, you);
   const youAreHome = r() < 0.5;
-  const n = 3 + Math.floor(r() * 4);
+  const n = momentCount(you, opp);
+  const nOpp = Math.max(1, n - 2);
   const minutes = new Set<number>();
-  while (minutes.size < n) minutes.add(4 + Math.floor(r() * 85));
+  while (minutes.size < n + nOpp) minutes.add(4 + Math.floor(r() * 85));
+  const all = [...minutes];
+  const oppMin = all.slice(n).sort((a, b) => a - b);
+  const name = () => `${FIRST[Math.floor(r() * FIRST.length)]} ${LAST[Math.floor(r() * LAST.length)]}`;
+  // Up to half the moments go to a teammate, never two pens.
   let pens = 0;
-  const moments: PlannedMoment[] = [...minutes]
+  let mates = 0;
+  const used = new Set<number>();
+  const moments: PlannedMoment[] = all
+    .slice(0, n)
     .sort((a, b) => a - b)
     .map((minute, i) => {
       const ms = seed * 131 + i * 977;
       let type = randomMomentType(ms);
       if (type === 'penalty' && pens++ > 0) type = 'edge';
-      return { minute, type, seed: ms };
+      let mate: Mate | null = null;
+      if (mates < Math.floor(n / 2) && r() < 0.4) {
+        mates++;
+        let number = 2 + Math.floor(r() * 22);
+        while (used.has(number)) number = 2 + Math.floor(r() * 22);
+        used.add(number);
+        mate = { name: name(), number, seed: ms * 7 + 5 };
+      }
+      return { minute, type, seed: ms, mate };
     });
-  // Background goals: your side scores a bit less (your moments are a big part of its threat).
-  const mine = poissonMinutes(r, lambda(you.strength, opp.strength, youAreHome) * 0.6);
-  const theirs = poissonMinutes(r, lambda(opp.strength, you.strength, !youAreHome) * 0.85);
-  const name = () => `${FIRST[Math.floor(r() * FIRST.length)]} ${LAST[Math.floor(r() * LAST.length)]}`;
-  const bg: BgGoal[] = [...mine.map((minute) => ({ minute, forYou: true, scorer: name() })), ...theirs.map((minute) => ({ minute, forYou: false, scorer: name() }))].sort(
-    (a, b) => a.minute - b.minute,
-  );
+  const oppGoals = oppMin.map((minute) => ({ minute, scorer: name() }));
   const level = Math.min(1, ((you.tier - 1) / 4) * 0.8 + (opp.strength - 0.35) * 0.4);
-  return { seed, you, opp, youAreHome, level, moments, bg };
+  return { seed, you, opp, youAreHome, level, moments, oppGoals, toWin: nOpp + 1, toDraw: nOpp };
 }
 
 // ---------------------------------------------------------------------------
@@ -136,9 +152,13 @@ export interface Outcome {
   type: MomentType;
   tier: Tier;
   label: string;
-  goal: boolean; // you scored
-  assist: boolean; // you set it up
+  goal: boolean; // scored
+  assist: boolean; // set it up
+  mate: string | null; // played as this teammate
 }
+
+/** A moment counts if it ends in a goal for your side. */
+export const completed = (o: Outcome) => o.goal || o.assist;
 
 export interface TickerItem {
   minute: number;
@@ -154,20 +174,21 @@ export interface Score {
 export function scoreAt(plan: MatchPlan, outcomes: Outcome[], minute: number): { score: Score; ticker: TickerItem[] } {
   const ticker: TickerItem[] = [];
   const score: Score = { you: 0, opp: 0 };
-  for (const g of plan.bg) {
+  for (const g of plan.oppGoals) {
     if (g.minute > minute) continue;
-    if (g.forYou) score.you++;
-    else score.opp++;
-    ticker.push({ minute: g.minute, text: `${g.scorer} scores for ${g.forYou ? plan.you.name : plan.opp.name}`, kind: g.forYou ? 'goal-us' : 'goal-them' });
+    score.opp++;
+    ticker.push({ minute: g.minute, text: `${g.scorer} scores for ${plan.opp.name}`, kind: 'goal-them' });
   }
   for (const o of outcomes) {
     if (o.minute > minute) continue;
-    if (o.goal || o.assist) score.you++;
-    ticker.push({
-      minute: o.minute,
-      text: o.goal ? `YOU score! ${o.label.replace(/!$/, '')}` : o.assist ? 'Your assist!' : `Your chance: ${o.label.toLowerCase()}`,
-      kind: o.goal ? 'goal-you' : o.assist ? 'goal-us' : 'chance',
-    });
+    if (completed(o)) score.you++;
+    const who = o.mate ? o.mate.split(' ').pop()! : 'YOU';
+    const text = o.goal
+      ? `${o.mate ? `${o.mate} scores` : 'YOU score'}! ${o.label.replace(/!$/, '')}`
+      : o.assist
+        ? `${o.mate ? `${who}'s` : 'Your'} assist!`
+        : `${o.mate ? `${who}'s` : 'Your'} chance: ${o.label.toLowerCase()}`;
+    ticker.push({ minute: o.minute, text, kind: o.goal && !o.mate ? 'goal-you' : completed(o) ? 'goal-us' : 'chance' });
   }
   ticker.sort((a, b) => a.minute - b.minute);
   return { score, ticker };
@@ -179,6 +200,7 @@ export interface Rating {
   assists: number;
   onTarget: number;
   chances: number;
+  completed: number; // all moments, yours and teammates'
   result: 'win' | 'draw' | 'loss';
   lines: string[];
   potm: boolean; // player of the match
@@ -186,37 +208,44 @@ export interface Rating {
 
 const BIG_CHANCE: MomentType[] = ['penalty', 'oneOnOne'];
 
+/** Your rating: your own moments count fully, teammates' only a little (you were on the pitch). */
 export function matchRating(plan: MatchPlan, outcomes: Outcome[]): Rating {
   const { score } = scoreAt(plan, outcomes, 90);
   let r = 6.0;
   let goals = 0;
   let assists = 0;
   let onTarget = 0;
+  let chances = 0;
   const lines: string[] = [];
   for (const o of outcomes) {
+    if (o.mate) {
+      r += completed(o) ? 0.15 : -0.05;
+      continue;
+    }
+    chances++;
     if (o.goal) {
       goals++;
       onTarget++;
-      r += o.type === 'penalty' ? 0.6 : 1.0;
+      r += o.type === 'penalty' ? 0.7 : 1.1;
       if (o.tier === 'topbins') r += 0.3;
       if (o.tier === 'screamer') r += 0.5;
     } else if (o.assist) {
       assists++;
-      r += 0.7;
+      r += 0.8;
     } else if (o.tier === 'saved') {
       onTarget++;
       r += 0.1;
     } else if (o.tier === 'post') r += 0.15;
-    else r -= 0.25;
-    if (!o.goal && !o.assist && BIG_CHANCE.includes(o.type)) {
+    else r -= 0.3;
+    if (!completed(o) && BIG_CHANCE.includes(o.type)) {
       r -= 0.4;
       lines.push(`Missed a big chance (${o.minute}')`);
     }
   }
   const result = score.you > score.opp ? 'win' : score.you < score.opp ? 'loss' : 'draw';
-  r += result === 'win' ? 0.3 : result === 'loss' ? -0.3 : 0;
+  r += result === 'win' ? 0.4 : result === 'loss' ? -0.3 : 0;
   const rating = Math.round(Math.max(3, Math.min(10, r)) * 10) / 10;
   if (goals) lines.unshift(goals === 1 ? '1 goal' : goals === 2 ? 'Brace!' : `Hat-trick${goals > 3 ? ' and more' : ''}!`);
   if (assists) lines.unshift(`${assists} assist${assists > 1 ? 's' : ''}`);
-  return { rating, goals, assists, onTarget, chances: outcomes.length, result, lines, potm: rating >= 8 };
+  return { rating, goals, assists, onTarget, chances, completed: outcomes.filter(completed).length, result, lines, potm: rating >= 8 };
 }
