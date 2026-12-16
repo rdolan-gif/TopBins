@@ -2,20 +2,22 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { BOOT_STYLES, BROWS, EYES, FACIAL, HAIR_COLORS, HAIR_STYLES, Look, MOUTHS, SKIN_TONES } from '../game/look';
-import { useProfile } from '../game/profile';
+import { CelebrationChoice, useProfile } from '../game/profile';
+import { CELEBRATIONS } from './Celebration';
 import { buildCharacter, disposeRig, faceThumbnail, resetPose } from './character';
 import { toon } from './textures';
 
 // Locker room (#locker): customise your footballer. Choices save on this device and are
 // used by the game straight away.
 
-type Tab = 'face' | 'hair' | 'skin' | 'boots' | 'number';
+type Tab = 'face' | 'hair' | 'skin' | 'boots' | 'number' | 'celebrate';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'face', label: 'Face' },
   { id: 'hair', label: 'Hair' },
   { id: 'skin', label: 'Skin' },
   { id: 'boots', label: 'Boots' },
   { id: 'number', label: 'Number' },
+  { id: 'celebrate', label: 'Celebrate' },
 ];
 
 const DYED = ['#f5e663', '#3fd46a', '#ff4d6d', '#3a8bff', '#f2f2f2'];
@@ -48,6 +50,7 @@ const SHOTS: Record<Tab, { pos: [number, number, number]; look: [number, number,
   skin: { pos: [0.3, 1.1, 2.9], look: [0, 0.95, 0], yaw: 0 },
   boots: { pos: [0.55, 0.42, 1.45], look: [0, 0.14, 0.05], yaw: 0.35 },
   number: { pos: [0.2, 1.2, 2.6], look: [0, 1.05, 0], yaw: Math.PI },
+  celebrate: { pos: [0.4, 1.05, 3.4], look: [0, 0.95, 0], yaw: 0 },
 };
 
 function Cam({ tab }: { tab: Tab }) {
@@ -272,6 +275,7 @@ function Panel({ tab, look, set }: { tab: Tab; look: Look; set: (l: Look) => voi
         </div>
       </>
     );
+  if (tab === 'celebrate') return <CelebrationPicker />;
   const n = look.kit.number;
   const setN = (v: number) => set({ ...look, kit: { ...look.kit, number: Math.max(1, Math.min(99, v)) } });
   return (
@@ -290,6 +294,23 @@ function Panel({ tab, look, set }: { tab: Tab; look: Look; set: (l: Look) => voi
         {[7, 9, 10, 11, 17, 23, 77, 99].map((v) => (
           <button key={v} className={`chip ${n === v ? 'on' : ''}`} onClick={() => setN(v)} aria-pressed={n === v}>
             {v}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** How you celebrate a goal (used in every match). */
+function CelebrationPicker() {
+  const celebration = useProfile((s) => s.celebration);
+  return (
+    <>
+      <h3>Goal celebration</h3>
+      <div className="opt-row">
+        {[{ id: 'random', name: 'Surprise me' }, ...CELEBRATIONS].map((c) => (
+          <button key={c.id} className={`chip ${celebration === c.id ? 'on' : ''}`} aria-pressed={celebration === c.id} onClick={() => useProfile.getState().setCelebration(c.id as CelebrationChoice)}>
+            {c.name}
           </button>
         ))}
       </div>

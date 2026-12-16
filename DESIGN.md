@@ -92,7 +92,7 @@ The same inputs always produce the same flight, so players can learn and master 
   - an instant replay from a second angle, skippable
 - **Style points** for curl, distance, weak foot and placement feed the match rating and a **fame** bonus.
 - **Streaks:** consecutive goals across moments or matches build a "hot streak" with a visible flame on the player and widened sweet spots.
-- **Celebrations:** unlockable, chosen before the match or picked at random.
+- **Celebrations:** unlockable, chosen in the locker room (Celebrate tab), or "Surprise me" for a random one. Not part of the matchday screens.
 
 ### Matchday
 

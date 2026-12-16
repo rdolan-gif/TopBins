@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { audio } from '../game/audio';
 import type { TeamKit } from '../game/look';
-import { CelebrationChoice, useProfile } from '../game/profile';
 import { pubTown } from '../sim/places';
 import { PubPicker, Title } from './Title';
 import { useCareer } from '../game/career';
@@ -12,7 +11,6 @@ import { PUB_TIER } from '../sim/clubs';
 import { clubDef } from '../sim/match';
 import { completed, MatchPlan, matchRating, Outcome, scoreAt } from '../sim/match';
 import { isMove, START_NAMES } from '../sim/passage';
-import { CELEBRATIONS } from '../scene/Celebration';
 import { Crest } from './Crest';
 import { LeagueTable } from './Career';
 import { Hub } from './Hub';
@@ -225,7 +223,6 @@ function FixtureContext({ opp }: { opp: string }) {
 
 function Prematch() {
   const league = useCareer((s) => s.season.tier);
-  const celebration = useProfile((s) => s.celebration);
   const match = useGame((s) => s.match)!;
   const st = useGame.getState();
   return (
@@ -253,14 +250,6 @@ function Prematch() {
           {match.plan.tutorial && <b className="tut-note"> Your first game: the gaffer will talk you through it.</b>}
         </p>
         <FixtureContext opp={match.plan.opp.name} />
-        <h3>Goal celebration</h3>
-        <div className="opt-row">
-          {[{ id: 'random', name: 'Surprise me' }, ...CELEBRATIONS].map((c) => (
-            <button key={c.id} className={`chip ${celebration === c.id ? 'on' : ''}`} aria-pressed={celebration === c.id} onClick={() => useProfile.getState().setCelebration(c.id as CelebrationChoice)}>
-              {c.name}
-            </button>
-          ))}
-        </div>
         <div className="row-actions">
           <button className="btn ghost" onClick={() => st.goHome()}>
             Back
