@@ -47,6 +47,8 @@ export interface SummerInput {
   avgRating: number;
   fame: number;
   yearsLeft: number; // on your contract after this summer (0: it's up)
+  extraBids?: number; // a proper agent finds one more
+  noFallback?: boolean; // late in a career nobody takes a punt
 }
 
 export interface Summer {
@@ -81,7 +83,7 @@ export function summerWindow(p: SummerInput): Summer {
       const w = Math.max(0.05, 1 + up * (score - 0.35) * 3 + (s - 0.5) * (score - 0.4) * 2);
       pool.push({ club, w });
     }
-  const n = p.avgRating >= 7 ? 3 : p.avgRating >= 6.3 ? 2 : 1;
+  const n = (p.avgRating >= 7 ? 3 : p.avgRating >= 6.3 ? 2 : 1) + (p.extraBids ?? 0);
   const offers: Offer[] = [];
   while (offers.length < n && pool.length) {
     const total = pool.reduce((a, x) => a + x.w, 0);
@@ -103,7 +105,7 @@ export function summerWindow(p: SummerInput): Summer {
     }
   }
   // Nobody's ever left without a club: someone in the division below takes a punt.
-  if (released && !offers.length) {
+  if (released && !offers.length && !p.noFallback) {
     const below = p.world[Math.max(1, home - 1)].filter((c) => c !== p.club);
     offers.push(offerFrom(p.world, below[Math.floor(r() * below.length)], score, 1));
   }

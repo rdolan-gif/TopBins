@@ -5,6 +5,8 @@ import { applyStats, Stats, sweetRadius } from '../sim/player';
 import { MAX_TIER } from '../sim/clubs';
 import { nextFixture } from '../sim/season';
 import { useCareer } from './career';
+import { useLegacy } from './legacy';
+import type { EndReason } from '../sim/legacy';
 import type { Offer } from '../sim/contracts';
 import { aimsAtGoal, carrier, kickPlay, newPlay, passSetup, shotSetup } from '../sim/play';
 import { audio } from './audio';
@@ -19,7 +21,7 @@ import { TEAM_KITS, TeamKit } from './look';
 /** 'contact': drag controls, after you pull back: the close-up of the ball, waiting for your tap.
  * 'live': open play running in the match engine (live.play) until your next decision. */
 export type Phase = 'aim' | 'power' | 'contact' | 'live' | 'runup' | 'cross' | 'flight' | 'result' | 'celebrate' | 'replay' | 'summary';
-export type Screen = 'title' | 'pubs' | 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime' | 'seasonEnd' | 'drillEnd' | 'window';
+export type Screen = 'title' | 'pubs' | 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime' | 'seasonEnd' | 'drillEnd' | 'window' | 'careerEnd' | 'legacy' | 'hall';
 export type HubTab = 'home' | 'season' | 'train';
 
 export interface Kits {
@@ -140,6 +142,11 @@ interface GameState {
   /** The summer transfer window after the season review; then stay, renew or move. */
   openWindow: () => void;
   finishSummer: (choice: Offer | null) => void;
+  /** The end of the career, its card, and what it leaves behind. */
+  retire: (reason: EndReason) => void;
+  openCareerEnd: () => void;
+  openLegacy: () => void;
+  openHall: () => void;
   sign: (offer: Offer) => void;
   kickOff: () => void;
   playMoment: () => void;
@@ -333,7 +340,7 @@ export const useGame = create<GameState>((set, get) => {
         yaw,
         power,
         sweet: sweetSpot(s.setup, yaw, power),
-        sweetR: sweetRadius(pass, stats, s.setup.difficulty) * (s.match && you ? matchday() : 1),
+        sweetR: sweetRadius(pass, stats, s.setup.difficulty) * (s.match && you ? matchday() : 1) * (you && useLegacy.getState().has('luckyboots') ? 1.08 : 1),
       });
     },
     decide: () => {
@@ -522,7 +529,7 @@ export const useGame = create<GameState>((set, get) => {
       live.play = null;
       resetLive();
       // No career yet (practice from the title screen): back to the title.
-      set({ screen: useCareer.getState().begun ? 'home' : 'title', match: null, practiceOpen: false, cast: null, passage: null, drill: null });
+      set({ screen: useCareer.getState().begun && !useCareer.getState().ended ? 'home' : 'title', match: null, practiceOpen: false, cast: null, passage: null, drill: null });
     },
     startDrill: (id) => {
       const drill = drillById(id);
@@ -620,6 +627,13 @@ export const useGame = create<GameState>((set, get) => {
       const club = careerClub();
       set({ club, league: club.tier, screen: 'home', hubTab: 'home', match: null });
     },
+    retire: (reason) => {
+      useCareer.getState().retire(reason);
+      set({ screen: 'careerEnd', match: null });
+    },
+    openCareerEnd: () => set({ screen: 'careerEnd', match: null }),
+    openLegacy: () => set({ screen: 'legacy', match: null }),
+    openHall: () => set({ screen: 'hall', match: null }),
     sign: (offer) => {
       useCareer.getState().signContract(offer);
       const club = careerClub();

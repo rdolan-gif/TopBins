@@ -6,6 +6,8 @@ import { CLUBS, PUB_TIER } from '../sim/clubs';
 import { CLUB_TOWNS, nearestClubs, PUB_TOWNS } from '../sim/places';
 import { leagueName, seasonLabel, startingWorld } from '../sim/season';
 import { Crest } from './Crest';
+import { useLegacy } from '../game/legacy';
+import { UNLOCKS } from '../sim/legacy';
 
 const crestOf = (name: string) => {
   const d = CLUBS[PUB_TIER].find((c) => c.name === name) ?? Object.values(CLUBS).flat().find((c) => c.name === name)!;
@@ -17,7 +19,10 @@ export function Title() {
   const career = useCareer();
   const st = useGame.getState();
   const [sure, setSure] = useState(false);
-  const begun = !!career.begun;
+  const ended = !!career.ended;
+  // An ended career has nothing to lose: no need to ask before starting again.
+  const begun = !!career.begun && !ended;
+  const legacy = useLegacy();
   const go = (f: () => void) => () => {
     audio.unlock();
     f();
@@ -33,6 +38,18 @@ export function Title() {
         <div className="tagline">From the pub to the top flight</div>
       </div>
       <div className="menu">
+        {ended && (
+          <button className="club-card continue" onClick={go(() => st.openCareerEnd())}>
+            <Crest club={crestOf(career.club)} size={44} />
+            <div className="cc-text">
+              <div className="club-name">Career over</div>
+              <div className="club-sub">
+                Ended at {career.ended!.age} · +{career.ended!.card.legacy} legacy points
+              </div>
+            </div>
+            <div className="cc-go">Card ▸</div>
+          </button>
+        )}
         {begun && (
           <button className="club-card continue" onClick={go(() => st.openHub('home'))}>
             <Crest club={crestOf(career.club)} size={44} />
@@ -62,9 +79,19 @@ export function Title() {
             New career
           </button>
         )}
-        <button className="btn ghost practice" onClick={go(() => st.startPractice())}>
-          Practice
-        </button>
+        <div className="title-row">
+          <button className="btn ghost practice" onClick={go(() => st.startPractice())}>
+            Practice
+          </button>
+          <button className="btn ghost practice" onClick={go(() => st.openLegacy())}>
+            Legacy{legacy.points ? ` · ${legacy.points}` : ''}
+          </button>
+          {legacy.hall.length > 0 && (
+            <button className="btn ghost practice" onClick={go(() => st.openHall())}>
+              Hall of Fame
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -85,6 +112,8 @@ export function PubPicker() {
   );
   const [pick, setPick] = useState<string | null>(null);
   const chosen = pubs.find((p) => p.name === pick);
+  const legacy = useLegacy();
+  const backgrounds = UNLOCKS.filter((u) => u.kind === 'background' && legacy.unlocked.includes(u.id));
   return (
     <div className="screen panel-screen pubs">
       <div className="panel">
@@ -96,6 +125,19 @@ export function PubPicker() {
         </div>
         <div className="fate">PICK YOUR PUB</div>
         <p className="blurb center">You're 16. Ten Sunday league games to catch a scout's eye; the League Two clubs nearby are watching.</p>
+        {backgrounds.length > 0 && (
+          <div className="bg-row">
+            <span className="bg-k">Background</span>
+            <button className={`chip ${!legacy.background ? 'on' : ''}`} onClick={() => legacy.chooseBackground(null)}>
+              None
+            </button>
+            {backgrounds.map((b) => (
+              <button key={b.id} className={`chip ${legacy.background === b.id ? 'on' : ''}`} onClick={() => legacy.chooseBackground(b.id)}>
+                {b.name}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="pub-list">
           {pubs.map((p) => (
             <button key={p.name} className={`pub ${pick === p.name ? 'on' : ''}`} onClick={() => (audio.unlock(), audio.tick(), setPick(p.name))}>

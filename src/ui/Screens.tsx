@@ -5,6 +5,7 @@ import { pubTown } from '../sim/places';
 import { PubPicker, Title } from './Title';
 import { DrillEnd, energyTone } from './Week';
 import { TransferWindow } from './Transfers';
+import { CareerEnd, HallOfFame, LegacyScreen } from './Legacy';
 import { energyWord } from '../sim/week';
 import { useCareer } from '../game/career';
 import { useGame } from '../game/store';
@@ -477,6 +478,9 @@ export function Screens() {
   if (screen === 'home') return <Hub />;
   if (screen === 'drillEnd') return <DrillEnd />;
   if (screen === 'window') return <TransferWindow />;
+  if (screen === 'careerEnd') return <CareerEnd />;
+  if (screen === 'legacy') return <LegacyScreen />;
+  if (screen === 'hall') return <HallOfFame />;
   if (screen === 'prematch') return <Prematch />;
   if (screen === 'interlude') return <Interlude />;
   if (screen === 'fulltime') return <Fulltime />;

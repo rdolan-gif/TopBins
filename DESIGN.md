@@ -203,13 +203,17 @@ The clock runs between your moments with a ticker of goals. You get a **match ra
 ## 7. Roguelike meta
 
 - **One run = one career.** Permadeath; autosave only (no save-scumming).
-- **Career card at the end:** apps, goals, trophies, caps, peak overall, best goal, and how it ended. It can be shared as an image.
-- **Legacy points → unlocks:**
-  - starting backgrounds: academy graduate, street footballer, late bloomer, wonderkid, non-league journeyman
-  - starting traits, pets, celebrations and cosmetic items
-  - harder starts with legacy multipliers
-- **Hall of Fame** of past careers.
-- **"Next generation" start:** play as the child of a previous career, who inherits a small stat and fame bonus.
+- **How it ends** (built), always in the summer window:
+  - **Retiring:** from 32 you can *hang up your boots*; at 38 you have to.
+  - **Injury:** from 30, a small and growing chance each summer (2.5% a year past 29) that the knee won't take another season.
+  - **Released late:** released at 34+ and nobody bids: that's it.
+- **The career card** (built): how it ended and at what age, pro seasons, apps, goals, assists, average rating, peak overall, highest division, the clubs in order (the pub first), honours (titles and promotions) and the best season. **Share card** makes an image (the phone's share sheet, or a download).
+- **Legacy points** (built) from the career: goals, half the assists, 10 per promotion, 25 per title, 8 per top-flight season, 2 per pro season and a bonus for peak overall above 50.
+- **Unlocks** (built), bought with legacy points and kept on the device:
+  - **Starting backgrounds**, picked on the pub screen for the next career: Street footballer (40: +6 shooting, +4 power, −3 composure), Academy graduate (40: +5 passing, +5 composure), Wonderkid (150: +8 everything, 15 fame), Next generation (free once there's a career in the Hall of Fame: +3 everything, 10 fame).
+  - **Perks** for every career from then on: Lucky boots (80: a slightly bigger sweet spot), Iron legs (60: drills cost 15 energy), A proper agent (70: one more bid every summer), Pub legend (50: start with 15 fame).
+- **Hall of Fame** (built): every finished career's card, from the title screen.
+- Later: starting traits, pets and cosmetics as unlocks; harder starts with legacy multipliers; naming the next-generation player after the last.
 
 ---
 
@@ -276,7 +280,7 @@ The clock runs between your moments with a ticker of goals. You get a **match ra
    - *Must feel great before anything else is built.*
 2. **All scenario types:** penalty, corner (taking and heading), 1-on-1, edge of the box, cutback volley, pass-to-assist. Difficulty scaling.
 3. **Player and match:** procedural characters with animations, kits, the match flow (2–4 attacks with a win/draw target: continuous small-sided match play you control with pull-back passes and shots, plus set pieces), match rating, celebrations.
-4. **Career loop:** *(started: season skeleton done: autosaved career, seasons in the real English divisions (parody names), simulated results and a live table, three up / three down across the whole pyramid, birthdays, four stats (shooting, passing, power, composure) that grow from matches and nudge the controls)*. Since then: the week between matches (energy, rest, training drills, wages) and event cards. Then contracts, renewals and the summer transfer window. Still to do: traits, selection, mid-season transfer interest, ageing decline and career end.
+4. **Career loop:** *(started: season skeleton done: autosaved career, seasons in the real English divisions (parody names), simulated results and a live table, three up / three down across the whole pyramid, birthdays, four stats (shooting, passing, power, composure) that grow from matches and nudge the controls)*. Since then: the week between matches (energy, rest, training drills, wages) and event cards. Then contracts, renewals and the summer transfer window. Then the career end, the career card, legacy unlocks and the Hall of Fame. Still to do: traits, selection, mid-season transfer interest.
 5. **World:** leagues, generated clubs and players, table and fixtures, cups, the national team.
 6. **Off-pitch life:** money, shop (cars, houses, pets), partners, social events, agent, media, event cards.
 7. **Roguelike meta:** career end, career card, legacy unlocks, Hall of Fame, next-generation starts.
