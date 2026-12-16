@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLUBS } from './clubs';
+import { CLUBS, MAX_TIER } from './clubs';
 import { completed, generateClub, kitsClash, matchRating, Outcome, planMatch, scoreAt } from './match';
 
 const outcomesFor = (p: ReturnType<typeof planMatch>, done: number): Outcome[] =>
@@ -19,7 +19,7 @@ describe('clubs', () => {
   it('every tier has clubs with unique names and 3-letter codes', () => {
     const names = new Set<string>();
     const codes = new Set<string>();
-    for (let t = 1; t <= 5; t++) {
+    for (let t = 1; t <= MAX_TIER; t++) {
       expect(CLUBS[t].length).toBeGreaterThanOrEqual(8);
       for (const c of CLUBS[t]) {
         expect(names.has(c.name)).toBe(false);
@@ -32,7 +32,7 @@ describe('clubs', () => {
   });
 
   it('opponents are deterministic, never you, and never in a clashing kit', () => {
-    for (let t = 1; t <= 5; t++) {
+    for (let t = 1; t <= MAX_TIER; t++) {
       for (let y = 0; y < 12; y++) {
         const you = generateClub(y * 31 + 7, t);
         expect(generateClub(y * 31 + 7, t)).toEqual(you);

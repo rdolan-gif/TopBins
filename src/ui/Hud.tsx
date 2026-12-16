@@ -7,6 +7,7 @@ import { DEG } from '../sim/math';
 import { MOMENT_NAMES, MOMENT_TYPES } from '../sim/moments';
 import type { ShotSetup } from '../sim/shot';
 import { LiveScore, Screens } from './Screens';
+import { LEAGUE_NAMES } from '../sim/season';
 
 const YAW_PER_PX = 0.085 * DEG;
 const ELEV_PER_PX = 0.065 * DEG;
@@ -344,7 +345,7 @@ function subtitle(s: ShotSetup) {
   }
 }
 
-const LEAGUES = ['Sunday League', 'Non-League', 'League Two', 'Championship', 'Top Flight'];
+const LEAGUES = LEAGUE_NAMES;
 
 function PracticeSheet() {
   const open = useGame((s) => s.practiceOpen);

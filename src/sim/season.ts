@@ -1,14 +1,20 @@
 // A league season (DESIGN.md sections 4-5): fixtures, simulated results for the other games,
 // the table, and promotion / relegation. Pure data, deterministic from a seed.
 
-import { clubDef, clubsInTier } from './match';
+import { CLUBS, MAX_TIER, strengthIn } from './clubs';
+import { clubDef } from './match';
 import { rng } from './math';
 
-export const LEAGUE_NAMES = ['Sunday League', 'Non-League', 'League Two', 'Championship', 'Top Flight'];
-/** Clubs in a league (even, so nobody sits a week out). */
-export const LEAGUE_SIZE = 12;
-export const UP = 2; // promoted (not from the top tier)
-export const DOWN = 2; // relegated (not from the bottom tier)
+// The English pyramid: League Two (1) to the top flight (4), the real clubs in each division
+// (parody names). Each club plays every other once a season: 19 or 23 matchdays.
+export const LEAGUE_NAMES = ['League Two', 'League One', 'Championship', 'Top Flight'];
+export const UP = 3; // promoted (not from the top tier)
+export const DOWN = 3; // relegated (not from League Two: there's nowhere below yet)
+
+/** Who's in which division: tier -> club names. Changes every summer. */
+export type World = Record<number, string[]>;
+
+export const startingWorld = (): World => Object.fromEntries(Object.entries(CLUBS).map(([t, list]) => [t, list.map((c) => c.name)]));
 
 export interface Fixture {
   home: number; // index into Season.clubs
@@ -37,8 +43,8 @@ export interface Row {
   pts: number;
 }
 
-/** Double round robin by the circle method: everyone plays everyone home and away. */
-export function roundRobin(n: number, seed: number): Fixture[][] {
+/** Round robin by the circle method: everyone plays everyone once (`twice`: home and away). */
+export function roundRobin(n: number, seed: number, twice = false): Fixture[][] {
   const r = rng(seed * 41 + 9);
   const ids = Array.from({ length: n }, (_, i) => i);
   // Shuffle who's where so your fixture list differs season to season.
@@ -61,22 +67,21 @@ export function roundRobin(n: number, seed: number): Fixture[][] {
     half.push(round);
     rot.unshift(rot.pop()!);
   }
+  if (!twice) return half;
   const second = half.map((round) => round.map((f) => ({ home: f.away, away: f.home, score: null })));
   return [...half, ...second];
 }
 
-/** A new season in `tier` for your club: you plus the rest of that league. */
-export function newSeason(you: string, tier: number, year: number, seed: number): Season {
+/** A new season in `tier` for your club: you plus everyone else in that division. */
+export function newSeason(you: string, tier: number, year: number, seed: number, world: World): Season {
   const r = rng(seed * 7 + 3);
-  const others = clubsInTier(tier)
-    .map((c) => c.name)
-    .filter((n) => n !== you);
+  const others = world[tier].filter((n) => n !== you);
   for (let i = others.length - 1; i > 0; i--) {
     const j = Math.floor(r() * (i + 1));
     [others[i], others[j]] = [others[j], others[i]];
   }
-  const n = Math.min(LEAGUE_SIZE, (others.length + 1) % 2 ? others.length : others.length + 1);
-  const clubs = [you, ...others.slice(0, n - 1)];
+  // Even numbers so nobody sits a week out (the real divisions are 20 and 24).
+  const clubs = [you, ...(others.length % 2 ? others : others.slice(0, -1))];
   return { year, tier, seed, clubs, rounds: roundRobin(clubs.length, seed), round: 0 };
 }
 
@@ -92,10 +97,10 @@ const poisson = (r: () => number, lam: number) => {
 };
 
 /** A result for a game you're not in: the stronger side usually wins, not always. */
-export function simulateResult(home: string, away: string, seed: number): [number, number] {
+export function simulateResult(home: string, away: string, seed: number, tier = clubDef(home).tier): [number, number] {
   const r = rng(seed * 2654435761 + 1);
-  const sh = clubDef(home).strength;
-  const sa = clubDef(away).strength;
+  const sh = strengthIn(clubDef(home), tier);
+  const sa = strengthIn(clubDef(away), tier);
   const share = sh / (sh + sa);
   return [poisson(r, 2.6 * share + 0.12), poisson(r, 2.6 * (1 - share) - 0.05)];
 }
@@ -106,8 +111,8 @@ export function playRound(s: Season, yourScore: [number, number] | null): Season
   const round = rounds[s.round];
   round.forEach((f, i) => {
     if (f.score) return;
-    if (f.home === 0 || f.away === 0) f.score = yourScore ?? simulateResult(s.clubs[f.home], s.clubs[f.away], s.seed * 1000 + s.round * 31 + i);
-    else f.score = simulateResult(s.clubs[f.home], s.clubs[f.away], s.seed * 1000 + s.round * 31 + i);
+    if (f.home === 0 || f.away === 0) f.score = yourScore ?? simulateResult(s.clubs[f.home], s.clubs[f.away], s.seed * 1000 + s.round * 31 + i, s.tier);
+    else f.score = simulateResult(s.clubs[f.home], s.clubs[f.away], s.seed * 1000 + s.round * 31 + i, s.tier);
   });
   return { ...s, rounds, round: s.round + 1 };
 }
@@ -151,8 +156,8 @@ export type Fate = 'champions' | 'promoted' | 'stayed' | 'relegated';
 export function fate(s: Season): Fate {
   const pos = position(s);
   const n = s.clubs.length;
-  if (pos === 1 && s.tier === 5) return 'champions';
-  if (pos <= UP && s.tier < 5) return 'promoted';
+  if (pos === 1 && s.tier === MAX_TIER) return 'champions';
+  if (pos <= UP && s.tier < MAX_TIER) return 'promoted';
   if (pos > n - DOWN && s.tier > 1) return 'relegated';
   return 'stayed';
 }
@@ -160,9 +165,47 @@ export function fate(s: Season): Fate {
 /** Which zone a table position is in, for colouring. */
 export function zone(s: Season, pos: number): 'up' | 'down' | '' {
   const n = s.clubs.length;
-  if (s.tier < 5 ? pos <= UP : pos === 1) return 'up';
+  if (s.tier < MAX_TIER ? pos <= UP : pos === 1) return 'up';
   if (s.tier > 1 && pos > n - DOWN) return 'down';
   return '';
+}
+
+/** A whole season for a division you're not in, for promotion and relegation. */
+export function simulateTable(tier: number, clubs: string[], seed: number): string[] {
+  let s: Season = { year: 0, tier, seed, clubs: clubs.length % 2 ? [...clubs, '(bye)'] : clubs, rounds: [], round: 0 };
+  s = { ...s, rounds: roundRobin(s.clubs.length, seed) };
+  // A bye: the dummy side's games just don't count.
+  const bye = s.clubs.indexOf('(bye)');
+  s.rounds = s.rounds.map((round) => round.filter((f) => f.home !== bye && f.away !== bye));
+  while (!seasonOver(s)) {
+    const rounds = s.rounds.map((round) => round.map((f) => ({ ...f })));
+    rounds[s.round].forEach((f, i) => (f.score = simulateResult(s.clubs[f.home], s.clubs[f.away], seed * 1000 + s.round * 31 + i, tier)));
+    s = { ...s, rounds, round: s.round + 1 };
+  }
+  return table(s).map((r) => r.name).filter((n) => n !== '(bye)');
+}
+
+/** The summer: three up and three down between each pair of divisions (your league from its real table). */
+export function nextWorld(world: World, yours: Season, seed: number): World {
+  const finals: Record<number, string[]> = {};
+  for (let t = 1; t <= MAX_TIER; t++) finals[t] = t === yours.tier ? table(yours).map((r) => r.name) : simulateTable(t, world[t], seed * 17 + t);
+  // Anyone left out of your league to make the numbers even sits mid-table.
+  if (yours.clubs.length < world[yours.tier].length) {
+    const missing = world[yours.tier].filter((n) => !yours.clubs.includes(n));
+    const mid = Math.floor(finals[yours.tier].length / 2);
+    finals[yours.tier].splice(mid, 0, ...missing);
+  }
+  const out: World = {};
+  for (let t = 1; t <= MAX_TIER; t++) {
+    const f = finals[t];
+    const up = t < MAX_TIER ? f.slice(0, UP) : [];
+    const down = t > 1 ? f.slice(-DOWN) : [];
+    const stay = f.filter((n) => !up.includes(n) && !down.includes(n));
+    const fromBelow = t > 1 ? finals[t - 1].slice(0, UP) : [];
+    const fromAbove = t < MAX_TIER ? finals[t + 1].slice(-DOWN) : [];
+    out[t] = [...stay, ...fromBelow, ...fromAbove];
+  }
+  return out;
 }
 
 export const nextTier = (s: Season) => {

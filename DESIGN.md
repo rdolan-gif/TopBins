@@ -205,8 +205,9 @@ The clock runs between your moments with a ticker of goals. You get a **match ra
 
 ## 8. World
 
-- **Real countries, invented clubs:** about 8 leagues (England, Spain, Italy, Germany, France, the Netherlands, Portugal, plus a "rest of the world" league), 2 divisions in England.
-- **Parody clubs:** real clubs with a comic twist on the name (Manchester Hasbeens, Liverpoor, Arsenull, Real Ale Madrid), in their recognisable colours and patterns, with a generic crest silhouette (shield, round, pointed, oval, diamond, ornate) and initials. No copied crest artwork, logos or sponsor marks. Names stay clean (no crude puns). The list is in `src/sim/clubs.ts`, five tiers from Sunday League to the Top Flight.
+- **The English pyramid first:** the four professional divisions, all 92 clubs: the top flight (20 clubs), the Championship, League One and League Two (24 each). You start at a League Two club. European leagues (and the pub-team parodies like *Real Ale Madrid*) come once the game is established.
+- **Seasons:** everyone plays everyone once (19 or 23 matchdays; home-and-away is a switch in the code if seasons should be longer). Three up and three down between each pair of divisions; the other divisions' seasons are simulated each summer so clubs move around the pyramid. Play-offs come later. Club strength is relative to the division a club started in, so promoted sides struggle and relegated ones are strong.
+- **Parody clubs:** real clubs with a comic twist on the name (Manchester Hasbeens, Liverpoor, Arsenull, Wrexhollywood), in their recognisable colours and patterns, with a generic crest silhouette (shield, round, pointed, oval, diamond, ornate) and initials. No copied crest artwork, logos or sponsor marks. Names stay clean (no crude puns). The list is in `src/sim/clubs.ts`, four divisions, League Two to the top flight.
 - *Legal note:* parody names are common in football games, but before a store release or monetisation, have the list checked; if needed, swap to fully invented names (the data format allows it).
 - **Fictional competitions:** a domestic cup, a continental cup, a world tournament.
 - **Generated players and managers:** names from per-country name lists, with generated faces and appearance.
@@ -220,7 +221,7 @@ The clock runs between your moments with a ticker of goals. You get a **match ra
 - **Faces:** simple geometry with painted textures (eyes, brows, beard, skin tone) and plenty of variation; hair as stylised chunky meshes.
 - **Kits:** generated textures (stripes, hoops, sashes, sleeves, numbers).
 - **Stadiums:** three tiers, from park to lower-league ground to big stadium, with cheap crowds (instanced billboards or cards with animated cheering).
-- **Locker rooms by club tier:** the customisation screen is your club's changing room, and it looks the part. A Sunday-league portakabin with pegs and a kettle, a lower-league room with chipped benches and a physio table, up to a top-flight dressing room with lit name-plated lockers, a tactics screen and an ice bath. Moving clubs changes the room.
+- **Locker rooms by club tier:** the customisation screen is your club's changing room, and it looks the part. A League Two portakabin with pegs and a kettle, a lower-league room with chipped benches and a physio table, up to a top-flight dressing room with lit name-plated lockers, a tactics screen and an ice bath. Moving clubs changes the room.
 - **Look:** bright, punchy colours with soft lighting and slight toon shading. It must run smoothly on mid-range phones.
 - **Screens:** UI and off-pitch screens are 2D, in a bold, comic, sticker style. They can reuse the PackDraft design language.
 
@@ -253,7 +254,7 @@ The clock runs between your moments with a ticker of goals. You get a **match ra
    - *Must feel great before anything else is built.*
 2. **All scenario types:** penalty, corner (taking and heading), 1-on-1, edge of the box, cutback volley, pass-to-assist. Difficulty scaling.
 3. **Player and match:** procedural characters with animations, kits, the match flow (2–4 attacks with a win/draw target: passages of play you control with swipe passes, plus set pieces), match rating, celebrations.
-4. **Career loop:** *(started: season skeleton done: autosaved career, league seasons of 10-12 parody clubs home and away, simulated results and a live table, promotion and relegation (top 2 / bottom 2), birthdays, four stats (shooting, passing, power, composure) that grow from matches and nudge the controls)*. Still to do: calendar, energy, training drills, XP and stats, traits, selection, contracts and transfers, ageing, season end.
+4. **Career loop:** *(started: season skeleton done: autosaved career, seasons in the real English divisions (parody names), simulated results and a live table, three up / three down across the whole pyramid, birthdays, four stats (shooting, passing, power, composure) that grow from matches and nudge the controls)*. Still to do: calendar, energy, training drills, XP and stats, traits, selection, contracts and transfers, ageing, season end.
 5. **World:** leagues, generated clubs and players, table and fixtures, cups, the national team.
 6. **Off-pitch life:** money, shop (cars, houses, pets), partners, social events, agent, media, event cards.
 7. **Roguelike meta:** career end, career card, legacy unlocks, Hall of Fame, next-generation starts.

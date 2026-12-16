@@ -2,7 +2,7 @@
 // "Matchday"). Deterministic from a seed. No React, no Three.js.
 
 import type { Pattern, TeamKit } from '../game/look';
-import { CLUBS, ClubDef, colourDist, CrestShape } from './clubs';
+import { CLUBS, ClubDef, colourDist, CrestShape, MAX_TIER, strengthIn } from './clubs';
 import { rng } from './math';
 import { FIRST, isMove, LAST, PassageStart, randomStart } from './passage';
 import type { MomentType, Tier } from './shot';
@@ -18,7 +18,7 @@ export interface Club {
   crest: CrestShape;
   colours: [string, string]; // crest colours (home colours, even when wearing the change strip)
   strength: number; // 0..1 within the tier
-  tier: number; // 1..5
+  tier: number; // 1..MAX_TIER
 }
 
 const contrast = (hex: string) => {
@@ -42,7 +42,7 @@ function awayKit(d: ClubDef, alt?: string): TeamKit {
 }
 
 export function clubsInTier(tier: number) {
-  return CLUBS[Math.max(1, Math.min(5, tier))];
+  return CLUBS[Math.max(1, Math.min(MAX_TIER, tier))];
 }
 
 /** A club as it lines up against `avoid`: home kit, or a change strip if the kits clash. */
@@ -57,12 +57,12 @@ export function makeClub(d: ClubDef, tier: number, avoid?: Club): Club {
   }
   const gk = ['#c6ff00', '#ff7a00', '#9b5cff', '#00c2a8', '#ff3d6e'].find((c) => colourDist(c, kit.primary) > 90 && (!avoid || colourDist(c, avoid.kit.primary) > 90)) ?? '#c6ff00';
   const keeperKit: TeamKit = { pattern: 'band', primary: gk, secondary: '#1d1d3a', shorts: '#1d1d3a', socks: gk, sockBand: '#1d1d3a', numberColor: '#1d1d3a' };
-  return { name: d.name, short: d.short, kit, keeperKit, crest: d.crest, colours: [d.primary, d.secondary], strength: d.strength, tier };
+  return { name: d.name, short: d.short, kit, keeperKit, crest: d.crest, colours: [d.primary, d.secondary], strength: strengthIn(d, tier), tier };
 }
 
 /** Any club by name, from whichever tier lists it. */
 export function clubDef(name: string): ClubDef {
-  for (let t = 1; t <= 5; t++) {
+  for (let t = 1; t <= MAX_TIER; t++) {
     const d = CLUBS[t].find((c) => c.name === name);
     if (d) return d;
   }
@@ -153,7 +153,7 @@ export function planMatch(seed: number, you: Club, opp?: Club, home?: boolean): 
       return { minute, start, seed: ms, mate };
     });
   const oppGoals = oppMin.map((minute) => ({ minute, scorer: name() }));
-  const level = Math.min(1, ((you.tier - 1) / 4) * 0.8 + (opp.strength - 0.35) * 0.4);
+  const level = Math.min(1, ((you.tier - 1) / (MAX_TIER - 1)) * 0.8 + (opp.strength - 0.35) * 0.4);
   return { seed, you, opp, youAreHome, level, moments, oppGoals, toWin: nOpp + 1, toDraw: nOpp };
 }
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { audio } from '../game/audio';
 import { useCareer } from '../game/career';
 import { useGame, HubTab, Mode } from '../game/store';
+import { MAX_TIER } from '../sim/clubs';
 import { clubDef, makeClub } from '../sim/match';
 import { MOMENT_NAMES } from '../sim/moments';
 import { overall } from '../sim/player';
@@ -178,7 +179,7 @@ function SeasonTab() {
           </div>
           <LeagueTable season={season} />
           <div className="legend">
-            <span className="up">{season.tier < 5 ? 'Promotion' : 'Champions'}</span>
+            <span className="up">{season.tier < MAX_TIER ? 'Promotion' : 'Champions'}</span>
             {season.tier > 1 && <span className="down">Relegation</span>}
           </div>
         </>

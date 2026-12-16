@@ -1,13 +1,14 @@
 import { create } from 'zustand';
 import { generateClub } from '../sim/match';
 import { MatchContribution, matchGrowth, muscleFor, seasonGrowth, START_AGE, START_STATS, Stats } from '../sim/player';
-import { fate, Fate, newSeason, nextTier, playRound, position, Season, seasonOver } from '../sim/season';
+import { fate, Fate, newSeason, nextWorld, playRound, position, Season, seasonOver, startingWorld, World } from '../sim/season';
 import { useProfile } from './profile';
 
 // Your career, autosaved on this device: club, age, stats, this season and past ones.
 // One career at a time (DESIGN.md section 1).
 
-const KEY = 'topbins.career.v1';
+// v2: the English pyramid (v1 saves used the old invented leagues, so they start afresh).
+const KEY = 'topbins.career.v2';
 
 export interface MatchLog {
   round: number;
@@ -32,8 +33,9 @@ export interface SeasonSummary {
 }
 
 export interface CareerData {
-  v: 1;
+  v: 2;
   club: string;
+  world: World; // who's in which division this season
   age: number;
   stats: Stats;
   season: Season;
@@ -59,8 +61,10 @@ function fresh(keepClub = true): CareerData {
   } catch {
     /* private mode */
   }
+  // You start out at a League Two club.
   const club = generateClub(seed || newSeed(), 1).name;
-  return { v: 1, club, age: START_AGE, stats: { ...START_STATS }, season: newSeason(club, 1, 1, newSeed()), log: [], history: [] };
+  const world = startingWorld();
+  return { v: 2, club, world, age: START_AGE, stats: { ...START_STATS }, season: newSeason(club, 1, 1, newSeed(), world), log: [], history: [] };
 }
 
 function load(): CareerData {
@@ -68,7 +72,7 @@ function load(): CareerData {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const d = JSON.parse(raw) as CareerData;
-      if (d.v === 1 && d.season?.rounds) return d;
+      if (d.v === 2 && d.season?.rounds && d.world) return d;
     }
   } catch {
     /* fall through */
@@ -78,8 +82,8 @@ function load(): CareerData {
 
 function save(d: CareerData) {
   try {
-    const { v, club, age, stats, season, log, history } = d;
-    localStorage.setItem(KEY, JSON.stringify({ v, club, age, stats, season, log, history }));
+    const { v, club, world, age, stats, season, log, history } = d;
+    localStorage.setItem(KEY, JSON.stringify({ v, club, world, age, stats, season, log, history }));
   } catch {
     /* private mode: this session only */
   }
@@ -136,11 +140,14 @@ export const useCareer = create<Career>((set, get) => {
         assists: s.log.reduce((a, m) => a + m.assists, 0),
         avgRating: played ? Math.round((s.log.reduce((a, m) => a + m.rating, 0) / played) * 10) / 10 : 0,
       };
-      const tier = nextTier(s.season);
+      const seed = newSeed();
+      const world = nextWorld(s.world, s.season, seed);
+      const tier = Number(Object.keys(world).find((t) => world[Number(t)].includes(s.club)));
       commit({
+        world,
         age: s.age + 1,
         stats: seasonGrowth(s.stats, s.age),
-        season: newSeason(s.club, tier, s.season.year + 1, newSeed()),
+        season: newSeason(s.club, tier, s.season.year + 1, seed, world),
         log: [],
         history: [...s.history, summary],
       });

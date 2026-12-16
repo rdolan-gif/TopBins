@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { DEG } from '../sim/math';
 import { Club, clubDef, makeClub, MatchPlan, matchRating, Outcome, planMatch, scoreAt } from '../sim/match';
 import { applyStats, Stats } from '../sim/player';
+import { MAX_TIER } from '../sim/clubs';
 import { nextFixture } from '../sim/season';
 import { useCareer } from './career';
 import { firstStep, isMove, makeSquad, passesFor, passStep, pickCast, Player, shotStep } from '../sim/passage';
@@ -137,7 +138,7 @@ const loadMode = (): Mode => {
 
 const newSeed = () => (Math.random() * 2 ** 31) | 0;
 /** League level sets the baseline; a hot streak nudges it up a little. */
-const difficultyFor = (league: number, streak: number) => Math.min(1, ((league - 1) / 4) * 0.8 + Math.min(0.2, streak * 0.025));
+const difficultyFor = (league: number, streak: number) => Math.min(1, ((league - 1) / (MAX_TIER - 1)) * 0.8 + Math.min(0.2, streak * 0.025));
 
 function streakMult(streak: number) {
   return 1 + Math.min(streak, 10) * 0.25;
@@ -192,14 +193,14 @@ export const useGame = create<GameState>((set, get) => {
     return { yaw: s.yaw, elev: s.elev, contact: s.contact, power: 0, elapsed: live.aimT, ...extra };
   };
   return {
-    ...freshKick(firstSeed, 0, loadMode(), loadNum('topbins.league', 1)),
+    ...freshKick(firstSeed, 0, loadMode(), Math.min(MAX_TIER, loadNum('topbins.league', 1))),
     screen: 'home',
     hubTab: 'home',
     club: careerClub(),
     match: null,
     kits: PRACTICE_KITS,
     mode: loadMode(),
-    league: loadNum('topbins.league', 1),
+    league: Math.min(MAX_TIER, loadNum('topbins.league', 1)),
     score: 0,
     streak: 0,
     best: loadNum('topbins.best', 0),

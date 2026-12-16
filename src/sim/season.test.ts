@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CLUBS } from './clubs';
-import { fate, LEAGUE_SIZE, newSeason, nextFixture, nextTier, playRound, position, roundRobin, seasonOver, simulateResult, table } from './season';
+import { MAX_TIER } from './clubs';
+import { fate, newSeason, nextFixture, nextTier, nextWorld, playRound, position, roundRobin, seasonOver, simulateResult, startingWorld, table } from './season';
 
 describe('season', () => {
-  it('double round robin: everyone meets twice, once at home, one game a round', () => {
-    for (const n of [10, 12]) {
-      const rounds = roundRobin(n, 5);
+  it('round robin (home and away version): everyone meets twice, once at home, one game a round', () => {
+    for (const n of [20, 24]) {
+      const rounds = roundRobin(n, 5, true);
       expect(rounds.length).toBe(2 * (n - 1));
       const met = new Map<string, number>();
       for (const round of rounds) {
@@ -34,27 +34,49 @@ describe('season', () => {
     }
   });
 
-  it('every league has an even number of clubs, you first, no duplicates', () => {
-    for (let t = 1; t <= 5; t++) {
-      for (const you of [CLUBS[t][0].name, CLUBS[Math.max(1, t - 1)][0].name]) {
-        const s = newSeason(you, t, 1, 42);
-        expect(s.clubs[0]).toBe(you);
-        expect(s.clubs.length % 2).toBe(0);
-        expect(s.clubs.length).toBeLessThanOrEqual(LEAGUE_SIZE);
-        expect(new Set(s.clubs).size).toBe(s.clubs.length);
-      }
+  it('the pyramid: 20 in the top flight, 24 in each EFL division, all different', () => {
+    const w = startingWorld();
+    expect(w[MAX_TIER].length).toBe(20);
+    for (let t = 1; t < MAX_TIER; t++) expect(w[t].length).toBe(24);
+    const all = Object.values(w).flat();
+    expect(new Set(all).size).toBe(92);
+    for (let t = 1; t <= MAX_TIER; t++) {
+      const s = newSeason(w[t][3], t, 1, 42, w);
+      expect(s.clubs[0]).toBe(w[t][3]);
+      expect(s.clubs.length).toBe(w[t].length);
+      expect(s.rounds.length).toBe(s.clubs.length - 1);
+      expect(new Set(s.clubs).size).toBe(s.clubs.length);
+    }
+  });
+
+  it('the summer: three up and three down, division sizes kept, your club where its finish says', () => {
+    let w = startingWorld();
+    for (let year = 1; year <= 4; year++) {
+      const you = w[2][0];
+      let s = newSeason(you, 2, year, year * 11, w);
+      let i = 0;
+      while (!seasonOver(s)) s = playRound(s, i++ % 2 ? [3, 0] : null);
+      const next = nextWorld(w, s, year);
+      for (let t = 1; t <= MAX_TIER; t++) expect(next[t].length).toBe(w[t].length);
+      expect(new Set(Object.values(next).flat()).size).toBe(92);
+      const at = Number(Object.keys(next).find((t) => next[Number(t)].includes(you)));
+      expect(at).toBe(nextTier(s));
+      // Exactly three clubs changed between each pair of neighbouring divisions.
+      for (let t = 1; t < MAX_TIER; t++) expect(next[t + 1].filter((n) => w[t].includes(n)).length).toBe(3);
+      w = next;
     }
   });
 
   it('a full season: table adds up, and fates follow the final position', () => {
-    let s = newSeason(CLUBS[3][0].name, 3, 1, 7);
+    const w = startingWorld();
+    let s = newSeason(w[3][0], 3, 1, 7, w);
     let mine = 0;
     while (!seasonOver(s)) {
       expect(nextFixture(s)).not.toBeNull();
       s = playRound(s, mine++ % 3 === 0 ? [2, 1] : null);
     }
     const t = table(s);
-    const games = 2 * (s.clubs.length - 1);
+    const games = s.clubs.length - 1;
     t.forEach((r) => {
       expect(r.p).toBe(games);
       expect(r.w + r.d + r.l).toBe(games);
@@ -64,8 +86,8 @@ describe('season', () => {
     for (let i = 1; i < t.length; i++) expect(t[i - 1].pts).toBeGreaterThanOrEqual(t[i].pts);
     const pos = position(s);
     const f = fate(s);
-    if (pos <= 2) expect(f).toBe('promoted');
-    if (pos > s.clubs.length - 2) expect(f).toBe('relegated');
+    if (pos <= 3) expect(f).toBe('promoted');
+    if (pos > s.clubs.length - 3) expect(f).toBe('relegated');
     expect(nextTier(s)).toBe(f === 'promoted' ? 4 : f === 'relegated' ? 2 : 3);
   });
 
@@ -74,8 +96,8 @@ describe('season', () => {
     let favWins = 0;
     let dogWins = 0;
     for (let i = 0; i < 2000; i++) {
-      const [h, a] = simulateResult('Manchester Pity', 'West Spam United', i);
-      expect(simulateResult('Manchester Pity', 'West Spam United', i)).toEqual([h, a]);
+      const [h, a] = simulateResult('Manchester Pity', 'West Spam United', i, 4);
+      expect(simulateResult('Manchester Pity', 'West Spam United', i, 4)).toEqual([h, a]);
       goals += h + a;
       if (h > a) favWins++;
       if (a > h) dogWins++;

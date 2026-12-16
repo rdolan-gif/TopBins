@@ -93,7 +93,7 @@ function SeasonEnd() {
               Next season: <b>{LEAGUE_NAMES[next - 1]}</b>.
             </>
           ) : (
-            <>Another season in the {LEAGUE_NAMES[season.tier - 1]}.</>
+            <>Another season in {season.tier >= 3 ? 'the ' : ''}{LEAGUE_NAMES[season.tier - 1]}.</>
           )}
         </p>
         <LeagueTable season={season} />
