@@ -3,7 +3,8 @@ import { useMemo } from 'react';
 import * as THREE from 'three';
 import { live } from '../game/live';
 import { BAR_Y, NET_DEPTH, POST_R, POST_X } from '../sim/constants';
-import { netTexture, toon } from './textures';
+import { useGame } from '../game/store';
+import { netTexture, toon, toonGradient } from './textures';
 
 interface Face {
   mesh: THREE.Mesh;
@@ -108,7 +109,15 @@ export function Goal() {
     }
   });
 
-  const frame = toon('#ffffff');
+  // Its own material (the shared white one is used elsewhere): glows gold after a goal.
+  const frame = useMemo(() => new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: toonGradient(), emissive: '#000000' }), []);
+  useFrame(() => {
+    const s = useGame.getState();
+    const age = live.clock - live.goalAt;
+    const on = live.goalAt >= 0 && age < 6 && !!s.record?.result.isGoal && s.phase !== 'aim';
+    const k = on ? (0.55 + 0.45 * Math.sin(age * 10)) * Math.min(1, (6 - age) / 1.5) : 0;
+    frame.emissive.setRGB(k * 1, k * 0.78, k * 0.1);
+  });
   return (
     <group>
       {/* posts */}

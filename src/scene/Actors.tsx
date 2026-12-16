@@ -8,6 +8,7 @@ import { BALL_R } from '../sim/constants';
 import { ACT, MOVER_STRIDE, moverAt, previewPath, rushKeeperAt, yawDir } from '../sim/shot';
 import { Look, randomLook, TeamKit } from '../game/look';
 import { useProfile } from '../game/profile';
+import { celebState } from './Celebration';
 import type { Player } from '../sim/passage';
 import { buildCharacter, disposeRig, resetPose, Rig } from './character';
 import { ballTexture } from './textures';
@@ -779,6 +780,19 @@ export function Movers() {
         face = frame[3];
         running = frame[4] > 0.5;
         act = rec.movers[(Math.round(f) * nm + i) * MOVER_STRIDE + 5];
+      }
+      // A goal: teammates race over to the scorer.
+      if (s.phase === 'celebrate' && m.role === 'mate') {
+        const k = Math.min(1, live.celebT / 1.7);
+        const e = k * k * (3 - 2 * k);
+        const ang = i * 2.1;
+        const tx = celebState.pos.x + Math.sin(ang) * 1.5;
+        const tz = celebState.pos.z + Math.cos(ang) * 1.5;
+        x += (tx - x) * e;
+        z += (tz - z) * e;
+        running = k < 1;
+        face = Math.atan2(celebState.pos.x - x, celebState.pos.z - z);
+        act = ACT.none;
       }
       resetPose(r);
       // Who struck the ball, and when.

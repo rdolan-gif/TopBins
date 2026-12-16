@@ -655,6 +655,7 @@ export const useGame = create<GameState>((set, get) => {
     },
     celebrate: () => {
       live.celebT = 0;
+      live.replayAngle = 0;
       set({ phase: 'celebrate' });
     },
     setShownMinute: (m) => {

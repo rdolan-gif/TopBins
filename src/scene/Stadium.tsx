@@ -2,8 +2,9 @@ import { useFrame } from '@react-three/fiber';
 import { useMemo } from 'react';
 import * as THREE from 'three';
 import { live } from '../game/live';
+import { useGame } from '../game/store';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { adsTexture, fanTexture, PITCH, pitchTexture, toon, vertexToon } from './textures';
+import { adsTexture, fanTexture, goalBoardsTexture, PITCH, pitchTexture, toon, vertexToon } from './textures';
 
 // A compact, cheap stadium: one pitch quad, stepped stands built from a few boxes,
 // one instanced crowd (single draw call) animated in the vertex shader.
@@ -154,6 +155,7 @@ function mulberry(seed: number) {
 
 function Ads() {
   const tex = useMemo(() => adsTexture(), []);
+  const goalTex = useMemo(() => goalBoardsTexture(), []);
   const mats = useMemo(() => {
     const a = new THREE.MeshBasicMaterial({ map: tex });
     const b = new THREE.MeshBasicMaterial({ map: tex.clone() });
@@ -162,6 +164,23 @@ function Ads() {
     a.map!.repeat.set(1.5, 1);
     return [a, b];
   }, [tex]);
+  const normal = useMemo(() => mats.map((m) => m.map), [mats]);
+  // After a goal the boards go red and GOAL!! scrolls round them.
+  useFrame((_, dt) => {
+    const s = useGame.getState();
+    const on = live.goalAt >= 0 && live.clock - live.goalAt < 12 && ['flight', 'result', 'celebrate', 'replay', 'summary'].includes(s.phase) && !!s.record?.result.isGoal;
+    mats.forEach((m, i) => {
+      const want = on ? goalTex : normal[i];
+      if (m.map !== want) {
+        m.map = want;
+        m.needsUpdate = true;
+      }
+    });
+    if (on) {
+      goalTex.repeat.set(3, 1);
+      goalTex.offset.x = (goalTex.offset.x + dt * 0.35) % 1;
+    }
+  });
   return (
     <group>
       <mesh position={[0, 0.45, -4.5]} rotation={[0, 0, 0]} material={mats[0]}>

@@ -542,14 +542,17 @@ function ReplayTag() {
       </button>
     );
   if (phase !== 'replay') return null;
+  const loop = !!useGame.getState().match;
   return (
     <>
       <div className="replay-tag">
         <span className="rec" /> REPLAY
       </div>
-      <button className="skip" onClick={() => useGame.getState().toSummary()}>
-        SKIP ▸▸
-      </button>
+      {!loop && (
+        <button className="skip" onClick={() => useGame.getState().toSummary()}>
+          SKIP ▸▸
+        </button>
+      )}
     </>
   );
 }
@@ -558,12 +561,13 @@ function Summary() {
   const phase = useGame((s) => s.phase);
   const banner = useGame((s) => s.banner);
   const inMatch = useGame((s) => !!s.match);
-  if (phase !== 'summary') return null;
+  // In a match, a goal's replay loops until you carry on.
+  if (phase !== 'summary' && !(inMatch && phase === 'replay')) return null;
   const goal = banner && ['goal', 'topbins', 'screamer', 'assist'].includes(banner.tier);
   if (inMatch)
     return (
       <div className="summary">
-        {useGame.getState().record && (
+        {useGame.getState().record && phase !== 'replay' && (
           <button className="btn ghost" onClick={() => useGame.getState().startReplay()}>
             ⟲ Replay
           </button>
@@ -586,6 +590,49 @@ function Summary() {
       <button className="btn go" onClick={() => useGame.getState().nextKick()}>
         Next kick ▸
       </button>
+    </div>
+  );
+}
+
+/** A goal in a match: the target, big, with the pip ticking over; then it tucks away to the bottom. */
+function GoalPanel() {
+  const phase = useGame((s) => s.phase);
+  const match = useGame((s) => s.match);
+  const [, tick] = useState(0);
+  const scored = useGame((s) => !!s.record?.result.isGoal);
+  const show = !!match && scored && (phase === 'celebrate' || phase === 'replay' || phase === 'summary' || phase === 'result');
+  useEffect(() => {
+    if (!show) return;
+    const id = setInterval(() => tick((n) => n + 1), 250);
+    return () => clearInterval(id);
+  }, [show]);
+  if (!show || !match) return null;
+  const { plan, outcomes } = match;
+  const done = outcomes.filter((o) => o.team).length;
+  // Big while the celebration gets going (or the start of the replay, for an assist), then tucked away.
+  const big = (phase === 'celebrate' && live.celebT < 2.4) || (phase === 'replay' && live.replayAngle === 0 && live.t < 1.2 && !!useGame.getState().record?.result.assist);
+  return (
+    <div className={`goal-panel ${big ? 'big' : 'small'}`}>
+      <div className="gp-pips">
+        {plan.moments.map((_, i) => {
+          const o = outcomes[i];
+          return <span key={i} className={`gp-pip ${o ? (o.team ? 'ok' : 'x') : ''} ${i === outcomes.length - 1 && o?.team ? 'new' : ''}`}><i>{o ? (o.team ? '✓' : '✕') : ''}</i></span>;
+        })}
+      </div>
+      <div className="gp-counts">
+        <span className={done >= plan.toWin ? 'met' : ''}>
+          <small>WIN</small>
+          <b>
+            {Math.min(done, plan.toWin)}/{plan.toWin}
+          </b>
+        </span>
+        <span className={done >= plan.toDraw ? 'met' : ''}>
+          <small>DRAW</small>
+          <b>
+            {Math.min(done, plan.toDraw)}/{plan.toDraw}
+          </b>
+        </span>
+      </div>
     </div>
   );
 }
@@ -647,6 +694,7 @@ export function Hud() {
       <GestureLayer />
       <PullLabel />
       <PlayMsg />
+      <GoalPanel />
       <Flash />
       <TopBar />
       <PressureBar />

@@ -205,3 +205,20 @@ export function vertexToon() {
   vToon ??= new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
   return vToon;
 }
+
+/** The boards after a goal: GOAL!! scrolling round the ground. */
+export function goalBoardsTexture() {
+  const W = 1024;
+  const H = 64;
+  const [c, g] = canvas(W, H);
+  g.fillStyle = '#d6193b';
+  g.fillRect(0, 0, W, H);
+  g.fillStyle = '#ffd400';
+  g.font = 'italic 900 44px Rubik, Arial Black, sans-serif';
+  g.textBaseline = 'middle';
+  for (let i = 0; i < 4; i++) g.fillText('GOAL!!', 20 + i * (W / 4), H / 2 + 2);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
+}

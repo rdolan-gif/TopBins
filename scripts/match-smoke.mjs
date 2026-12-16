@@ -141,7 +141,7 @@ while (true) {
     await page.waitForTimeout(1900);
     await page.screenshot({ path: `${out}/match-3-celebrate-${i}.png` });
   }
-  await page.waitForFunction(() => window.__topbins.useGame.getState().phase === 'summary', null, { timeout: 30000 });
+  await page.waitForFunction(() => ['summary', 'replay'].includes(window.__topbins.useGame.getState().phase), null, { timeout: 30000 });
   await page.screenshot({ path: `${out}/match-4-summary-${i}.png` });
   const b = await page.evaluate(() => window.__topbins.useGame.getState().banner?.label);
   console.log('moment', i, b);

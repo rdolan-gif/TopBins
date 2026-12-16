@@ -155,6 +155,7 @@ export function Director() {
           live.shake = Math.max(live.shake, replay ? 0.3 : 0.7);
           live.flash = replay ? 0 : 1;
           if (!replay) {
+            live.goalAt = live.clock;
             const tier = rec.result.tier;
             const big = tier === 'topbins' || tier === 'screamer' || (tier === 'assist' && rec.result.quality > 0.85);
             audio.roar(tier === 'screamer' ? 1 : big ? 0.8 : 0.55);
@@ -188,7 +189,12 @@ export function Director() {
         else if (scored) cur.startReplay();
         else cur.toSummary();
       } else if (cur.phase === 'replay' && live.endWait > 0.6) {
-        cur.toSummary();
+        // In a match, a goal's replay loops through camera angles until you carry on.
+        const goal = rec.result.isGoal;
+        if (cur.match && goal) {
+          live.replayAngle++;
+          cur.startReplay();
+        } else cur.toSummary();
       } else if ((cur.phase === 'flight' || cur.phase === 'cross') && !live.revealed) {
         live.revealed = true;
         cur.reveal();
@@ -338,7 +344,14 @@ export function CameraRig() {
       const t = Math.min(live.t, rec.duration);
       ballAt(rec, t, ballOut);
       const side = B.x > 0 ? 1 : -1;
-      tmpPos.set(side * 2.4 + (rec.result.crossing?.x ?? 0) * 0.3, 1.6, -7.5);
+      const angle = live.replayAngle % 3;
+      if (angle === 1) {
+        // Side-on, high: the TV gantry.
+        tmpPos.set(ballOut[0] * 0.4 + side * 16, 7, ballOut[2] + 5);
+      } else if (angle === 2) {
+        // Low behind the shooter, along the flight.
+        tmpPos.set(B.x - g.x * 3.2, 1.1, B.z - g.z * 3.2);
+      } else tmpPos.set(side * 2.4 + (rec.result.crossing?.x ?? 0) * 0.3, 1.6, -7.5);
       tmpLook.set(ballOut[0], Math.max(0.5, ballOut[1]), ballOut[2]);
       // TV-style zoom: keep ~9 m of width framed around the ball.
       const dist = Math.hypot(ballOut[0] - tmpPos.x, ballOut[1] - tmpPos.y, ballOut[2] - tmpPos.z);

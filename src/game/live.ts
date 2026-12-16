@@ -43,6 +43,8 @@ export const live = {
   play: null as import('../sim/play').PlayState | null,
   playEv: 0, // how many of its events the HUD has shown
   playMsg: null as { text: string; at: number } | null,
+  goalAt: -1, // clock time of the last goal (boards, frame glow, objective panel)
+  replayAngle: 0, // which camera the looping replay is on
 };
 
 export const RUNUP = 0.85;

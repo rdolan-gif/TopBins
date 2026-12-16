@@ -386,7 +386,8 @@ export function stepPlay(st: PlayState, dt: number) {
       receive(st, p);
       return;
     }
-    if (p.side === 'them' && p.state !== 'beaten' && d < 0.8 && b.y < 1.4 && v < 24) {
+    // A zipped pass gets past a man who'd have cut out a slow one.
+    if (p.side === 'them' && p.state !== 'beaten' && d < clamp(1.05 - v * 0.03, 0.4, 0.8) && b.y < 1.4 && v < 24) {
       p.state = 'tackle';
       end(st, 'INTERCEPTED', 'turnover', 'intercept', p.id);
       return;
@@ -446,7 +447,7 @@ export function kickPlay(st: PlayState, L: Launch) {
     if (m && (!hunter || m.t < hunter.t)) hunter = { p, t: m.t, x: m.x, z: m.z };
   }
   st.hunter = -1;
-  if (hunter && (!best || hunter.t < best.t + 0.1)) {
+  if (hunter && (!best || hunter.t < best.t - 0.12)) {
     st.hunter = hunter.p.id;
     hunter.p.tx = hunter.x;
     hunter.p.tz = hunter.z;
@@ -505,12 +506,13 @@ function moverFrom(p: PlayPlayer, role: Mover['role'], to: V3, speed = 5): Mover
   return { role, from: v3(p.x, 0, p.z), to, speed, delay: 0, pre: false, block: false, contest: false, id: p.id, look: p.look, num: p.num, you: p.you };
 }
 
-/** Is this pull-back a shot? It's heading for the goal mouth, from within range. */
+/** Is this pull-back a shot? Heading for the goal, from within range. Generous: you aim outside
+ * the post to curl it in. */
 export function aimsAtGoal(st: PlayState, setup: ShotSetup, yaw: number) {
   const d = yawDir(setup.toGoal, yaw);
   const b = st.ball.p;
   if (d.z > -0.2 || b.z > 38) return false;
   const tz = -b.z / d.z;
   const x = b.x + d.x * tz;
-  return Math.abs(x) < 6;
+  return Math.abs(x) < 9;
 }
