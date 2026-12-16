@@ -27,7 +27,9 @@ for (let mv = 0; mv < 2; mv++) {
   await page.click('.next-moment .btn');
   for (let step = 0; step < 5; step++) {
     await page.waitForFunction(() => window.__topbins.useGame.getState().phase === 'aim', null, { timeout: 15000 });
-    await page.waitForTimeout(900);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${out}/p-${mv}-${step}-aim0.png` });
+    await page.waitForTimeout(1500);
     await page.screenshot({ path: `${out}/p-${mv}-${step}-aim.png` });
     const info = await page.evaluate(() => {
       const { useGame } = window.__topbins;

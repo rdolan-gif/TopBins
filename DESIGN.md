@@ -107,7 +107,7 @@ The same inputs always produce the same flight, so players can learn and master 
   - **winning the ball back** in the opposition half, or a **throw-in** (taken short): then you **swipe passes** between teammates (1–2 passes) to make a chance, and finish it (one-on-one or a shot with defenders closing);
   - a **set piece**: direct free kick, corner or (rarely) a penalty, which is one kick.
 - **You control the whole move**, whoever has the ball, like the team in Score! Hero. Your own player wears a **★ above his head**; your run is drawn in yellow, teammates' runs in white.
-- Each pass: 2–3 teammates make runs, each tracked by a marker, and a defender closes down the passer (the "closing in" bar). Weight matters: a pass too hot to control, or one a marker reaches first, ends the move. A pass the runner takes moves play to where he received it.
+- Each pass: 2–3 teammates make runs, starting as soon as you have the ball (arrows show where each is heading, shrinking as he goes) and bursting into a sprint once you play it. Each is tracked by a marker, and a defender closes down the passer (the "closing in" bar). Weight matters: a pass too hot to control, or one a marker reaches first, ends the move. A pass the runner takes moves play to where he received it.
 - Some set pieces are taken by a teammate ("Taken by #8 Ben Varga").
 - **Rating:** your own goals and assists count most, completed passes add a little, being part of a teammate's goal adds a touch.
 - The pre-match screen shows the target; progress pips (one per attack, the winning one ringed) show it during the match.

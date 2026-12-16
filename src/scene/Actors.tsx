@@ -724,10 +724,10 @@ export function Movers() {
 // ---------------------------------------------------------------------------
 // Run arrows: where each teammate is heading, shown while you pick your pass.
 
-function arrowGeometry(from: { x: number; z: number }, to: { x: number; z: number }) {
+function writeArrow(pos: THREE.BufferAttribute, from: { x: number; z: number }, to: { x: number; z: number }) {
   const dx = to.x - from.x;
   const dz = to.z - from.z;
-  const L = Math.max(0.5, Math.hypot(dx, dz));
+  const L = Math.max(0.01, Math.hypot(dx, dz));
   const ux = dx / L;
   const uz = dz / L;
   const px = -uz;
@@ -739,48 +739,64 @@ function arrowGeometry(from: { x: number; z: number }, to: { x: number; z: numbe
   const y = 0.03;
   // Shaft (two triangles) and head (one).
   const v = [
-    from.x + px * w, y, from.z + pz * w,
-    from.x - px * w, y, from.z - pz * w,
-    bx + px * w, y, bz + pz * w,
-    from.x - px * w, y, from.z - pz * w,
-    bx - px * w, y, bz - pz * w,
-    bx + px * w, y, bz + pz * w,
-    bx + px * w * 3, y, bz + pz * w * 3,
-    bx - px * w * 3, y, bz - pz * w * 3,
-    to.x, y, to.z,
+    from.x + px * w, from.z + pz * w,
+    from.x - px * w, from.z - pz * w,
+    bx + px * w, bz + pz * w,
+    from.x - px * w, from.z - pz * w,
+    bx - px * w, bz - pz * w,
+    bx + px * w, bz + pz * w,
+    bx + px * w * 3, bz + pz * w * 3,
+    bx - px * w * 3, bz - pz * w * 3,
+    to.x, to.z,
   ];
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-  return g;
+  for (let i = 0; i < 9; i++) pos.setXYZ(i, v[i * 2], y, v[i * 2 + 1]);
+  pos.needsUpdate = true;
 }
 
+/** Where each teammate is heading, from where he is now, while you pick your pass. */
 export function RunArrows() {
   const setup = useGame((s) => s.setup);
   const cast = useGame((s) => s.cast);
-  const group = useMemo(() => {
+  // Group and arrows built together: a memo can run twice, and a mesh can only have one parent.
+  const { group, arrows } = useMemo(() => {
+    const out: { mesh: THREE.Mesh; mover: (typeof setup.movers)[number] }[] = [];
     const grp = new THREE.Group();
-    if (setup.receive !== 'control') return grp;
+    if (setup.receive !== 'control') return { group: grp, arrows: out };
     let k = 0;
     for (const m of setup.movers) {
       if (m.role !== 'mate') continue;
       const you = !!cast?.mates[k++]?.you;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(27), 3));
       const mat = new THREE.MeshBasicMaterial({ color: you ? '#ffd400' : '#ffffff', transparent: true, opacity: you ? 0.85 : 0.6, depthWrite: false, side: THREE.DoubleSide });
-      grp.add(new THREE.Mesh(arrowGeometry(m.from, m.to), mat));
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.frustumCulled = false;
+      grp.add(mesh);
+      out.push({ mesh, mover: m });
     }
-    return grp;
+    return { group: grp, arrows: out };
   }, [setup, cast]);
   useEffect(
     () => () =>
-      group.children.forEach((c) => {
-        const m = c as THREE.Mesh;
-        m.geometry.dispose();
-        (m.material as THREE.Material).dispose();
+      arrows.forEach(({ mesh }) => {
+        mesh.geometry.dispose();
+        (mesh.material as THREE.Material).dispose();
       }),
-    [group],
+    [arrows],
   );
   useFrame(() => {
     const p = useGame.getState().phase;
     group.visible = p === 'aim' || p === 'power';
+    if (!group.visible) return;
+    for (const { mesh, mover } of arrows) {
+      const at = moverAt(mover, 0, mover.pre ? live.aimT : 0);
+      const left = Math.hypot(mover.to.x - at.x, mover.to.z - at.z);
+      // Start the arrow just ahead of his feet; drop it once he's arrived.
+      mesh.visible = left > 1.2;
+      if (!mesh.visible) continue;
+      const s = 0.7 / left;
+      writeArrow(mesh.geometry.getAttribute('position') as THREE.BufferAttribute, { x: at.x + (mover.to.x - at.x) * s, z: at.z + (mover.to.z - at.z) * s }, mover.to);
+    }
   });
   return <primitive object={group} />;
 }

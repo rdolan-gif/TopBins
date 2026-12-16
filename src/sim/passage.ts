@@ -104,23 +104,27 @@ export function passStep(seed: number, L: number, ball: V3, nMates: number, fina
   const movers: Mover[] = [];
   const spread = [-1, 1, 0];
   const centre = clamp(ball.x * 0.45, -12, 12);
+  const window = Math.max(2.6, 4.6 - 1.6 * L);
+  // Runs start as soon as you have the ball and last a bit longer than you have to pick a pass.
+  const runFor = window + 1.2;
   for (let i = 0; i < nMates; i++) {
     const lane = centre + spread[i] * (6 + r() * 2.5) + (r() * 2 - 1) * 1.5;
     const x = clamp(lane, -29, 29);
-    // Runs: into shooting range at the end of a move, otherwise a few metres to show for it.
+    // Runs: in behind into shooting range at the end of a move, otherwise showing for it.
     const to = final ? v3(clamp(x * 0.6, -14, 14), 0, 12 + r() * 10) : v3(x, 0, clamp(ball.z - 6 - r() * 10, 18, 40));
-    const from = add(to, v3((r() * 2 - 1) * 2.5, 0, final ? Math.min(7 + r() * 4, Math.max(3, ball.z - 3 - to.z)) : 2 + r() * 3));
-    const speed = final ? 6.8 : 4.6;
-    movers.push({ role: 'mate', from, to, speed, delay: 0, pre: false, block: false, contest: false });
-    // His marker sits goal-side and a little off; better leagues mark tighter.
+    const from = add(to, final ? v3((r() * 2 - 1) * 3, 0, 9 + r() * 5) : v3((r() < 0.5 ? -1 : 1) * (2 + r() * 2), 0, 3 + r() * 3));
+    const speed = len(sub(to, from)) / runFor;
+    movers.push({ role: 'mate', from, to, speed, delay: 0, pre: true, block: false, contest: false });
+    // His marker sits goal-side and a little off and tracks the run; better leagues mark tighter.
     const gap = 1.5 - 0.5 * L;
     const off = v3((r() < 0.5 ? -1 : 1) * gap, 0, -gap);
-    movers.push({ role: 'def', from: add(from, off), to: add(to, scale(off, 0.6)), speed: speed * (0.88 + 0.2 * L), delay: 0.2, pre: false, block: false, contest: true });
+    const mFrom = add(from, off);
+    const mTo = add(to, scale(off, 0.6));
+    movers.push({ role: 'def', from: mFrom, to: mTo, speed: (len(sub(mTo, mFrom)) / runFor) * (0.92 + 0.16 * L), delay: 0.15, pre: true, block: false, contest: true });
   }
   // Someone closing you down: the pass has to go before he arrives.
   const press = add(flat(ball), scale(norm(v3(r() * 2 - 1, 0, -1)), 8 + r() * 2));
   const at = sub(flat(ball), scale(norm(sub(flat(ball), press)), 0.9));
-  const window = Math.max(2.6, 4.6 - 1.6 * L);
   movers.push({ role: 'def', from: press, to: at, speed: len(sub(at, press)) / window, delay: 0, pre: true, block: true, contest: false });
   s.movers = movers;
   s.window = window;

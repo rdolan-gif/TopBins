@@ -474,8 +474,15 @@ function collideNet(b: BallState, prev: V3, inside: boolean): { kind: 'net' | 's
  * Teammates read your delivery: the first one who can get to a playable ball near his run
  * adjusts to meet it, and his marker follows. Too far from anyone and nobody's there.
  */
-function attackTheBall(setup: ShotSetup, ball0: BallState): Mover[] {
-  const movers = setup.movers.map((m) => ({ ...m }));
+function attackTheBall(setup: ShotSetup, ball0: BallState, elapsed = 0): Mover[] {
+  // Movers already on the move while you lined it up: restart their paths from where they are now.
+  const movers = setup.movers.map((m) => {
+    if (!m.pre || elapsed <= 0) return { ...m };
+    const p = moverAt(m, 0, elapsed);
+    // A pass played into a move: runners burst onto it, their markers chase.
+    const burst = setup.receive === 'control' ? (m.role === 'mate' ? 7.2 : m.contest ? 7.2 * (0.86 + 0.14 * setup.difficulty) : 0) : 0;
+    return { ...m, from: v3(p.x, 0, p.z), pre: false, delay: Math.max(0, m.delay - elapsed), speed: Math.max(m.speed, burst) };
+  });
   const header = setup.receive === 'header';
   const g: BallState = { p: copy(ball0.p), v: copy(ball0.v), w: copy(ball0.w) };
   const reach = header ? 4.5 : 4.5;
@@ -584,7 +591,7 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
   const events: ShotEvent[] = [];
   const ev = (t: number, type: EventType, p: V3, strength: number) => events.push({ t, type, x: p.x, y: p.y, z: p.z, strength });
 
-  const movers = setup.receive && !input.closed ? attackTheBall(setup, b) : setup.movers;
+  const movers = setup.receive && !input.closed ? attackTheBall(setup, b, elapsed) : setup.movers;
   const nm = movers.length;
   const ballA: number[] = [];
   const spinA: number[] = [];
