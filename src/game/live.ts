@@ -45,9 +45,9 @@ export const live = {
   playMsg: null as { text: string; at: number } | null,
   goalAt: -1, // clock time of the last goal (boards, frame glow, objective panel)
   replayAngle: 0, // which camera the looping replay is on
-  // Looking around while you pick your pass: a pan across the pitch (reset each decision) and a zoom
+  // Looking around while you pick your pass: an orbit around the ball (reset each decision) and a zoom
   // (kept for the match; <1 is closer).
-  camPan: { x: 0, z: 0 },
+  camOrbit: { yaw: 0, tilt: 0 },
   camZoom: 1,
   camUser: false, // a finger is panning/pinching right now: follow it tightly
 };

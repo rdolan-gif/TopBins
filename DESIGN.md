@@ -60,7 +60,7 @@ One scheme for every kick (pass, shot, free kick, corner, penalty), modelled on 
 3. **Sweet spot:** the engine works out the ideal contact point for that aim and power. Hit it (within a radius that your stats widen and pressure shrinks) for a **perfect contact** and a glowing golden ball trail; the further away you tap, the more it sprays.
 4. **Too much power with too much loft** overhits it; power isn't free.
 5. Headers and volleys keep a **timing** tap as the cross arrives.
-6. **Look around while you decide:** a pull starts on or near the ball; one finger anywhere else pans across the pitch, two fingers pinch to zoom (mouse wheel on desktop). The pan resets for each decision; the zoom is kept for the match.
+6. **Look around while you decide:** a pull starts on or near the ball; one finger anywhere else orbits the camera with the ball as the anchor (across turns it, up and down tilts it), two fingers pinch to zoom (mouse wheel on desktop). The orbit resets for each decision; the zoom is kept for the match.
 7. **Full-length trajectory preview** (idea from playtesting): a possible boost or unlockable trait (*Vision*, *Dead-Ball Wizard*).
 
 Dribbling is engine-controlled: after a reception the man on the ball carries it for a moment, and may beat a man with an automatic skill move (labels like ELASTICO!, ROULETTE!) or be **TACKLED**. You can't steer or skip it.

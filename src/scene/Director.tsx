@@ -406,13 +406,33 @@ export function CameraRig() {
     }
     if (s.screen === 'play' && !replay && (s.phase === 'aim' || (s.phase === 'live' && live.play))) {
       // Your view while you line it up: pan across the pitch, pinch to zoom.
-      if (s.phase === 'aim') {
-        tmpPos.x += live.camPan.x;
-        tmpPos.z += live.camPan.z;
-        tmpLook.x += live.camPan.x;
-        tmpLook.z += live.camPan.z;
-      }
       tmpPos.sub(tmpLook).multiplyScalar(live.camZoom).add(tmpLook);
+      if (s.phase === 'aim') {
+        // Orbit around the ball: the ball stays put on screen, the view swings round it.
+        const B = s.setup.ball;
+        const { yaw, tilt } = live.camOrbit;
+        const c = Math.cos(yaw);
+        const sn = Math.sin(yaw);
+        const rot = (v: THREE.Vector3) => {
+          const x = v.x - B.x;
+          const z = v.z - B.z;
+          v.x = B.x + x * c + z * sn;
+          v.z = B.z - x * sn + z * c;
+        };
+        rot(tmpPos);
+        rot(tmpLook);
+        if (tilt) {
+          // Up or down around the ball, keeping the distance.
+          const ox = tmpPos.x - B.x;
+          const oy = tmpPos.y - B.y;
+          const oz = tmpPos.z - B.z;
+          const flat = Math.hypot(ox, oz) || 1;
+          const r = Math.hypot(flat, oy);
+          const el = THREE.MathUtils.clamp(Math.atan2(oy, flat) + tilt, 0.12, 1.45);
+          const nf = Math.cos(el) * r;
+          tmpPos.set(B.x + (ox / flat) * nf, B.y + Math.sin(el) * r, B.z + (oz / flat) * nf);
+        }
+      }
       tmpPos.y = Math.max(tmpPos.y, 0.6);
       if (live.camUser) follow = Math.max(follow, 14);
     }

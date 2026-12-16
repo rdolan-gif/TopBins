@@ -23,19 +23,27 @@ await page.waitForTimeout(1200);
 await page.screenshot({ path: `${out}/c-0-default.png` });
 const cdp = await page.context().newCDPSession(page);
 const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
-const cam = () => page.evaluate(() => { const l = window.__topbins.live; return { pan: { ...l.camPan }, zoom: l.camZoom, phase: window.__topbins.useGame.getState().phase }; });
+const cam = () => page.evaluate(() => { const l = window.__topbins.live; return { orbit: { ...l.camOrbit }, zoom: l.camZoom, phase: window.__topbins.useGame.getState().phase }; });
 const ballXY = () => page.evaluate(() => {
   const { live, useGame } = window.__topbins; const B = useGame.getState().setup.ball;
   const v = live.camera.position.clone(); v.set(B.x, B.y, B.z).project(live.camera);
   return [((v.x + 1) / 2) * 390, ((1 - v.y) / 2) * 844];
 });
-// One finger, top of the screen, dragging down: look further up the pitch.
-await touch('touchStart', [[200, 200]]);
-for (let i = 1; i <= 10; i++) await touch('touchMove', [[200 + i * 6, 200 + i * 18]]);
+// One finger away from the ball, dragging across: the camera swings round the ball.
+const before = await ballXY();
+await touch('touchStart', [[60, 200]]);
+for (let i = 1; i <= 10; i++) await touch('touchMove', [[60 + i * 14, 200]]);
 await touch('touchEnd', []);
-await page.waitForTimeout(900);
-console.log('after pan', JSON.stringify(await cam()));
-await page.screenshot({ path: `${out}/c-1-panned.png` });
+await page.waitForTimeout(1200);
+console.log('after orbit', JSON.stringify(await cam()), 'ball on screen', before.map(Math.round), '->', (await ballXY()).map(Math.round));
+await page.screenshot({ path: `${out}/c-1-orbit.png` });
+// ...and dragging down tilts it.
+await touch('touchStart', [[60, 200]]);
+for (let i = 1; i <= 10; i++) await touch('touchMove', [[60, 200 + i * 20]]);
+await touch('touchEnd', []);
+await page.waitForTimeout(1200);
+console.log('after tilt', JSON.stringify(await cam()));
+await page.screenshot({ path: `${out}/c-1b-tilt.png` });
 // Pinch out: zoom in.
 await touch('touchStart', [[150, 450], [240, 450]]);
 for (let i = 1; i <= 10; i++) await touch('touchMove', [[150 - i * 8, 450], [240 + i * 8, 450]]);
