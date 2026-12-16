@@ -29,43 +29,58 @@ while (true) {
   const score = process.env.MISS ? false : i !== 1; // miss the second moment only
   await page.screenshot({ path: `${out}/match-2b-play-${i}.png` });
   for (let step = 0; step < 6; step++) {
-    await page.evaluate((score) => {
-      const { useGame, simulateShot } = window.__topbins;
-      const s = useGame.getState();
-      const st = s.setup;
-      const D = Math.PI / 180;
-      const Y = st.receive === 'control' ? 70 : 14;
-      for (let yaw = -Y; yaw <= Y; yaw += 1)
-        for (let el = -10; el <= 28; el += 1.5) {
-          if (st.receive === 'control' && el > 6) continue;
-          const inp = { yaw: yaw * D, elev: el * D, contact: s.contact, power: st.sweet.center, elapsed: 0.5 };
-          if (st.controls === 'timing') inp.timing = st.cross.idealT;
-          const r = simulateShot(st, inp);
-          if ((st.receive === 'control' ? !!r.result.received : r.result.isGoal || r.result.assist) === (st.receive === 'control' ? true : score)) {
-            useGame.setState({ yaw: inp.yaw, elev: inp.elev });
-            return;
-          }
-        }
-    }, score);
+    await page.waitForFunction(() => !window.__topbins.live.dribbleFrom, null, { timeout: 5000 });
     const ctrl = await page.evaluate(() => window.__topbins.useGame.getState().setup.controls);
-    if (ctrl === 'timing') {
-      await page.evaluate(() => window.__topbins.useGame.getState().startPower());
-      await page.waitForFunction(() => {
-        const { useGame, live } = window.__topbins;
+    if (ctrl === 'drag') {
+      // Search pull-backs (yaw, power) with a sweet-spot tap for one that does what we want.
+      await page.evaluate((score) => {
+        const { useGame, simulateShot, sweetSpot } = window.__topbins;
         const s = useGame.getState();
-        if (live.t >= s.setup.cross.idealT - 0.004) {
-          s.tapTiming();
-          return true;
-        }
-        return false;
-      }, null, { polling: 'raf', timeout: 15000 });
+        const st = s.setup;
+        const D = Math.PI / 180;
+        const want = (r) => (st.receive === 'control' ? !!r.result.received : r.result.isGoal || r.result.assist) === (st.receive === 'control' ? true : score);
+        let pick = { yaw: 0, power: 0.6 };
+        outer: for (const power of [0.6, 0.75, 0.45, 0.9, 0.3])
+          for (let yaw = -40; yaw <= 40; yaw += 2) {
+            const sw = sweetSpot(st, yaw * D, power);
+            const r = simulateShot(st, { yaw: yaw * D, elev: 0, contact: sw, power, sweet: sw, sweetR: s.sweetR });
+            if (want(r)) {
+              pick = { yaw: yaw * D, power };
+              break outer;
+            }
+          }
+        s.releaseAim(pick.yaw, pick.power);
+        useGame.getState().strike(useGame.getState().sweet);
+      }, score);
     } else {
-      await page.evaluate(() => {
-        const { useGame } = window.__topbins;
+      await page.evaluate((score) => {
+        const { useGame, simulateShot } = window.__topbins;
         const s = useGame.getState();
-        s.startPower();
-        useGame.getState().lockPower(s.setup.sweet.center);
-      });
+        const st = s.setup;
+        const D = Math.PI / 180;
+        for (let yaw = -14; yaw <= 14; yaw += 1)
+          for (let el = -10; el <= 28; el += 1.5) {
+            const inp = { yaw: yaw * D, elev: el * D, contact: s.contact, power: st.sweet.center, elapsed: 0.5 };
+            if (st.controls === 'timing') inp.timing = st.cross.idealT;
+            const r = simulateShot(st, inp);
+            if ((r.result.isGoal || r.result.assist) === score) {
+              useGame.setState({ yaw: inp.yaw, elev: inp.elev });
+              return;
+            }
+          }
+      }, score);
+      if (ctrl === 'timing') {
+        await page.evaluate(() => window.__topbins.useGame.getState().startPower());
+        await page.waitForFunction(() => {
+          const { useGame, live } = window.__topbins;
+          const s = useGame.getState();
+          if (live.t >= s.setup.cross.idealT - 0.004) {
+            s.tapTiming();
+            return true;
+          }
+          return false;
+        }, null, { polling: 'raf', timeout: 15000 });
+      }
     }
     const v = await (
       await page.waitForFunction(

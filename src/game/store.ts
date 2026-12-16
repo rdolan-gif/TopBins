@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { DEG } from '../sim/math';
 import { Club, clubDef, makeClub, MatchPlan, matchRating, Outcome, planMatch, scoreAt } from '../sim/match';
-import { applyStats, Stats } from '../sim/player';
+import { applyStats, Stats, sweetRadius } from '../sim/player';
 import { MAX_TIER } from '../sim/clubs';
 import { nextFixture } from '../sim/season';
 import { useCareer } from './career';
@@ -9,11 +9,12 @@ import type { Offer } from '../sim/contracts';
 import { firstStep, isMove, makeSquad, passesFor, passStep, pickCast, Player, shotStep } from '../sim/passage';
 import { useProfile } from './profile';
 import { generateMoment, randomMomentType } from '../sim/moments';
-import { MomentType, ShotInput, ShotRecord, ShotSetup, simulateShot, solveAim, Tier } from '../sim/shot';
+import { MomentType, ShotInput, ShotRecord, ShotSetup, simulateShot, solveAim, sweetSpot, Tier } from '../sim/shot';
 import { live } from './live';
 import { TEAM_KITS, TeamKit } from './look';
 
-export type Phase = 'aim' | 'power' | 'runup' | 'cross' | 'flight' | 'result' | 'celebrate' | 'replay' | 'summary';
+/** 'contact': drag controls, after you pull back: the close-up of the ball, waiting for your tap. */
+export type Phase = 'aim' | 'power' | 'contact' | 'runup' | 'cross' | 'flight' | 'result' | 'celebrate' | 'replay' | 'summary';
 export type Screen = 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime' | 'seasonEnd';
 export type HubTab = 'home' | 'season' | 'train';
 
@@ -74,6 +75,9 @@ interface GameState {
   elev: number;
   contact: { x: number; y: number };
   contactSet: boolean;
+  power: number; // drag controls: how far you pulled back (0..1)
+  sweet: { x: number; y: number }; // ...the perfect contact for that aim and power
+  sweetR: number; // ...and how close counts
   record: ShotRecord | null;
   banner: Banner | null;
   score: number;
@@ -92,6 +96,11 @@ interface GameState {
   startPower: () => void;
   lockPower: (power: number) => void;
   swipeShot: (target: { x: number; y: number; z: number }, power: number, curl: number) => void;
+  /** Drag controls: let go of the pull-back. Off to the close-up of the ball. */
+  releaseAim: (yaw: number, power: number) => void;
+  /** Drag controls: tap the ball (contact point on the unit disc, as the kicker sees it). */
+  strike: (contact: { x: number; y: number }) => void;
+  backToAim: () => void;
   tapTiming: () => void;
   closeDown: () => void;
   beginFlight: () => void;
@@ -157,6 +166,9 @@ function freshKick(seed: number, streak: number, mode: Mode, league: number) {
     elev: setup.aimElev,
     contact,
     contactSet: false,
+    power: 0.6,
+    sweet: { x: 0, y: 0.05 },
+    sweetR: 0.16,
     record: null,
     banner: null,
     perfect: null,
@@ -173,6 +185,9 @@ function resetLive() {
   live.endWait = 0;
   live.timeScale = 1;
   live.aimDirty = true;
+  live.dribbleFrom = null;
+  live.dribbleT = 0;
+  live.pulling = false;
   live.aimT = 0;
   live.tapT = -1;
 }
@@ -263,6 +278,30 @@ export const useGame = create<GameState>((set, get) => {
       resetLive();
       live.aimT = aimT;
       set({ phase: 'runup', record, yaw, elev, contact, perfect: record.launch.perfect });
+    },
+    releaseAim: (yaw, power) => {
+      const s = get();
+      if (s.phase !== 'aim' || s.setup.controls !== 'drag') return;
+      const pass = !!s.setup.receive || s.setup.type === 'pass' || s.setup.type === 'corner';
+      const you = !s.cast || s.cast.hero.you;
+      const stats = you ? useCareer.getState().stats : { shooting: 55, passing: 55, power: 55, composure: 55 };
+      set({
+        phase: 'contact',
+        yaw,
+        power,
+        sweet: sweetSpot(s.setup, yaw, power),
+        sweetR: sweetRadius(pass, stats, s.setup.difficulty),
+      });
+    },
+    backToAim: () => {
+      if (get().phase === 'contact') set({ phase: 'aim' });
+    },
+    strike: (contact) => {
+      const s = get();
+      if (s.phase !== 'contact') return;
+      const record = simulateShot(s.setup, { yaw: s.yaw, elev: 0, contact, power: s.power, sweet: s.sweet, sweetR: s.sweetR, elapsed: 0 });
+      resetLive();
+      set({ phase: 'runup', record, contact, contactSet: true, perfect: record.launch.perfect });
     },
     tapTiming: () => {
       const s = get();
@@ -468,17 +507,26 @@ export const useGame = create<GameState>((set, get) => {
       const done = p.done + 1;
       const seed = s.seed * 7 + 13 * done;
       const L = s.match.plan.level;
+      // He takes it in his stride and carries it a few metres towards goal (less with someone close).
+      const at = { x: r.received.x, z: r.received.z };
+      const toward = { x: -at.x * 0.35, z: -at.z };
+      const tl = Math.hypot(toward.x, toward.z) || 1;
+      let room = 3.5;
+      for (const m of s.setup.movers) if (m.role === 'def') room = Math.min(room, Math.max(0.5, Math.hypot(m.to.x - at.x, m.to.z - at.z) - 1.5));
+      const carry = { x: at.x + (toward.x / tl) * room, z: Math.max(8, at.z + (toward.z / tl) * room) };
       let setup: ShotSetup;
       let runners: number[] = [];
-      if (done >= p.passes) setup = withStats(shotStep(seed, L, r.received), receiver === 0);
+      if (done >= p.passes) setup = withStats(shotStep(seed, L, carry), receiver === 0);
       else {
         const left = p.passes - done;
         runners = pickCast(seed, p.squad, receiver, left === 1 ? 2 : 3);
-        setup = withStats(passStep(seed, L, { x: r.received.x, y: s.setup.ball.y, z: r.received.z }, runners.length, left === 1, 'PASS!'), receiver === 0);
+        setup = withStats(passStep(seed, L, { x: carry.x, y: s.setup.ball.y, z: carry.z }, runners.length, left === 1, 'PASS!'), receiver === 0);
       }
       const passage: Passage = { ...p, carrier: receiver, runners, done, yours: p.yours + (p.carrier === 0 ? 1 : 0), lastPasser: p.carrier };
       resetLive();
       live.netHits.length = 0;
+      live.dribbleFrom = at;
+      live.dribbleT = 0;
       set({
         cast: castOf(passage),
         passage,

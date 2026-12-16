@@ -29,7 +29,15 @@ export const live = {
   aimT: 0, // seconds spent lining it up (open play: the defenders keep coming)
   tapT: -1, // header/volley: when you tapped (sim time)
   celebT: 0, // celebration clock
-  camera: null as import('three').PerspectiveCamera | null, // for turning swipes into targets
+  camera: null as import('three').PerspectiveCamera | null, // for turning touches into the world
+  // Drag controls: the pull-back in progress (the arrow and its power read these every frame).
+  pulling: false,
+  pullYaw: 0,
+  pullPower: 0,
+  // After receiving a pass, your man carries it a few metres before you get control.
+  dribbleFrom: null as { x: number; z: number } | null,
+  dribbleT: 0,
 };
 
 export const RUNUP = 0.85;
+export const DRIBBLE = 0.8; // seconds

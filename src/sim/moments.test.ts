@@ -1,10 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { DEG } from './math';
 import { generateMoment, MOMENT_TYPES } from './moments';
-import { moverAt, ShotInput, ShotRecord, ShotSetup, simulateShot } from './shot';
+import { ShotInput, ShotRecord, ShotSetup, simulateShot } from './shot';
 
 /** Search the aim space for an input that produces a wanted outcome. */
 function find(setup: ShotSetup, want: (r: ShotRecord) => boolean, extra: Partial<ShotInput> = {}) {
+  if (setup.controls === 'drag') {
+    // Pull back (yaw, power) and tap (contact); a clean strike so there's no spray.
+    for (const power of [0.55, 0.7, 0.85, 0.4, 1, 0.25])
+      for (const cy of [-0.15, -0.3, 0, -0.45, 0.15, -0.6])
+        for (const cx of [0, 0.4, -0.4])
+          for (let yaw = -24; yaw <= 24; yaw += 2) {
+            const contact = { x: cx, y: cy };
+            const input: ShotInput = { yaw: yaw * DEG, elev: 0, contact, power, sweet: contact, sweetR: 0.16, ...extra };
+            const r = simulateShot(setup, input);
+            if (want(r)) return { input, r };
+          }
+    return null;
+  }
   const cxs = setup.controls === 'timing' ? [0] : [0.5, -0.5, 0];
   const powers = setup.controls === 'timing' ? [0] : setup.receive ? [setup.sweet.center, setup.sweet.center - 0.06, setup.sweet.center + 0.06] : [setup.sweet.center];
   for (const cx of cxs)
@@ -51,18 +64,18 @@ describe('match moments', () => {
     }
   });
 
-  it('open play: taking too long gets you closed down', () => {
-    for (const type of ['edge', 'oneOnOne'] as const) {
-      const s = generateMoment(type, 9, 0.3);
-      expect(s.window).toBeGreaterThan(1);
-      const r = simulateShot(s, { yaw: 0, elev: 8 * DEG, contact: { x: 0, y: 0 }, power: 0.6, elapsed: s.window!, closed: true });
-      expect(r.result.label).toBe('CLOSED DOWN');
-      // Defenders have advanced while you dithered.
-      const d = s.movers.find((m) => m.role === 'def')!;
-      const p0 = moverAt(d, 0, 0);
-      const p1 = moverAt(d, 0, 1);
-      expect(Math.hypot(p1.x - s.ball.x, p1.z - s.ball.z)).toBeLessThan(Math.hypot(p0.x - s.ball.x, p0.z - s.ball.z));
+  it('open play: no countdown, but a scuffed strike next to a defender can be tackled; a clean one never is', () => {
+    let scuffTackles = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const s = generateMoment('edge', seed, 0.5);
+      expect(s.window).toBeNull();
+      const sw = { x: 0, y: -0.2 };
+      const clean = simulateShot(s, { yaw: 0, elev: 0, contact: sw, power: 0.7, sweet: sw, sweetR: 0.16 });
+      expect(clean.result.label).not.toBe('TACKLED');
+      const scuff = simulateShot(s, { yaw: 0, elev: 0, contact: { x: 0.7, y: 0.6 }, power: 0.7, sweet: sw, sweetR: 0.16 });
+      if (scuff.result.label === 'TACKLED') scuffTackles++;
     }
+    expect(scuffTackles).toBeGreaterThan(3);
   });
 
   it('penalty keepers read you more often at higher levels', () => {

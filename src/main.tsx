@@ -12,6 +12,6 @@ createRoot(document.getElementById('root')!).render(
 // Debug/automation handle (used by the Playwright smoke run).
 import { useGame } from './game/store';
 import { live } from './game/live';
-import { simulateShot } from './sim/shot';
+import { simulateShot, sweetSpot } from './sim/shot';
 import { useCareer } from './game/career';
-(window as unknown as { __topbins: unknown }).__topbins = { useGame, useCareer, live, simulateShot };
+(window as unknown as { __topbins: unknown }).__topbins = { useGame, useCareer, live, simulateShot, sweetSpot };

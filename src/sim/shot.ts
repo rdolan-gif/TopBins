@@ -58,7 +58,9 @@ export interface WallSetup {
 
 export type MomentType = 'freekick' | 'penalty' | 'edge' | 'oneOnOne' | 'corner' | 'header' | 'volley' | 'pass';
 /** shot: aim + contact + power meter (set pieces). timing: tap as the ball arrives. swipe: draw the shot (open play). */
-export type Controls = 'shot' | 'timing' | 'swipe';
+/** 'drag': pull back to aim and set power, then tap the ball where the foot meets it (everything but
+ * headers and volleys). 'timing': aim, then tap as the cross arrives. 'shot' / 'swipe': older controls. */
+export type Controls = 'shot' | 'timing' | 'swipe' | 'drag';
 export type Role = 'def' | 'mate' | 'crosser' | 'hero';
 
 /** A player who moves on a straight line during the moment (defenders, teammates, you). */
@@ -202,6 +204,8 @@ export interface ShotInput {
   elapsed?: number; // seconds spent lining it up (open play: defenders keep coming)
   timing?: number | null; // header/volley: when you tapped (sim seconds)
   closed?: boolean; // you took too long and got closed down
+  sweet?: { x: number; y: number }; // drag controls: the perfect contact point for this aim and power
+  sweetR?: number; // ... and how close counts as perfect (stats widen it)
 }
 
 export interface Launch {
@@ -227,7 +231,120 @@ export function yawDir(toGoal: V3, yaw: number): V3 {
   return v3(toGoal.x * c - toGoal.z * s, 0, toGoal.x * s + toGoal.z * c);
 }
 
+/**
+ * Drag controls: the ball leaves the foot according to where the foot meets it.
+ * Below centre: lift and backspin. Centre: driven, low, little spin (knuckles at pace).
+ * Above centre: driven into the ground with topspin (skids, bounces). Off to a side: sidespin
+ * that curls it away from that side, and a nudge the other way off the foot.
+ */
+export function strikeLaunch(setup: ShotSetup, input: ShotInput): Launch {
+  let cx = input.contact.x;
+  let cy = input.contact.y;
+  const m = Math.hypot(cx, cy);
+  if (m > 1) {
+    cx /= m;
+    cy /= m;
+  }
+  const o = Math.min(1, Math.hypot(cx, cy));
+  const sw = input.sweet ?? { x: 0, y: 0.05 };
+  const R = input.sweetR ?? 0.16;
+  const off = Math.max(0, Math.hypot(cx - sw.x, cy - sw.y) - R);
+  const perfect = off === 0;
+  const spray = clamp(off / 0.45, 0, 1);
+  const r = rng(hashNums(setup.seed, input.yaw, input.power, cx, cy));
+  const power = clamp(input.power, 0, 1);
+  // Glancing blows lose pace; so does stubbing the top of the ball into the turf.
+  const speed =
+    speedForPower(power, setup.speed) * (1 - 0.28 * o * o) * (cy > 0.45 ? 1 - (cy - 0.45) * 0.6 : 1) * (perfect ? 1.03 : 1) * (1 - 0.08 * spray * r());
+  const elev = clamp(Math.asin(clamp(-cy, -1, 1)) * 0.78 + 3 * DEG + (r() * 2 - 1) * spray * 3 * DEG, -14 * DEG, 58 * DEG);
+  const dir = yawDir(setup.toGoal, input.yaw - cx * 6 * DEG + (r() * 2 - 1) * spray * 5 * DEG);
+  const v = v3(dir.x * Math.cos(elev) * speed, Math.sin(elev) * speed, dir.z * Math.cos(elev) * speed);
+  let w = v3();
+  if (o > 1e-6) {
+    const S = 72 * smoothstep(0.08, 1, o) * (0.55 + 0.45 * power) * (1 - 0.3 * spray);
+    const right = norm(cross(dir, v3(0, 1, 0)));
+    w = add(v3(0, (cx / o) * S, 0), scale(right, (-cy / o) * S * (cy < 0 ? 0.45 : 0.9)));
+  }
+  const knuckle: Knuckle = { f1: 8 + r() * 6, f2: 6 + r() * 6, p1: r() * Math.PI * 2, p2: r() * Math.PI * 2 };
+  return { ball: { p: copy(setup.ball), v, w }, knuckle, speed, perfect, spray, dir };
+}
+
+/** What a strike is for: the goal, a teammate's feet or head, or space (no teammate near the aim). */
+function strikeTarget(setup: ShotSetup, yaw: number): { kind: 'goal' | 'feet' | 'head' | 'space'; p: V3 } {
+  const dir = yawDir(setup.toGoal, yaw);
+  const B = setup.ball;
+  const passing = !!setup.receive || setup.type === 'pass' || setup.type === 'corner';
+  if (!passing) {
+    // Where the aim line meets the goal line, kept inside the posts.
+    const t = dir.z < -1e-3 ? -B.z / dir.z : 0;
+    return { kind: 'goal', p: v3(clamp(B.x + dir.x * t, -3.1, 3.1), 1.4, 0) };
+  }
+  let best: V3 | null = null;
+  let bestAng = 20 * DEG;
+  for (const m of setup.movers) {
+    if (m.role !== 'mate' && m.role !== 'hero') continue;
+    const d = v3(m.to.x - B.x, 0, m.to.z - B.z);
+    const ang = Math.acos(clamp((d.x * dir.x + d.z * dir.z) / Math.max(1e-6, Math.hypot(d.x, d.z)), -1, 1));
+    if (ang < bestAng) {
+      bestAng = ang;
+      best = m.to;
+    }
+  }
+  if (!best) return { kind: 'space', p: v3() };
+  return { kind: setup.receive === 'header' || setup.type === 'corner' ? 'head' : 'feet', p: best };
+}
+
+/**
+ * The hidden sweet spot: of all the places you could strike the ball, the one that does best what
+ * this aim and power are for (into the goal, onto a teammate's feet or head). Found by flying the
+ * ball from a grid of contact points. Tapping close to it is a perfect strike.
+ */
+export function sweetSpot(setup: ShotSetup, yaw: number, power: number): { x: number; y: number } {
+  const tgt = strikeTarget(setup, yaw);
+  if (tgt.kind === 'space') return { x: 0, y: 0.05 };
+  let best = { x: 0, y: 0.05 };
+  let bestScore = Infinity;
+  for (let x = -0.6; x <= 0.601; x += 0.15)
+    for (let y = -0.75; y <= 0.601; y += 0.15) {
+      if (x * x + y * y > 0.95) continue;
+      const L = strikeLaunch(setup, { yaw, elev: 0, contact: { x, y }, power, sweet: { x, y }, sweetR: 1 });
+      const b: BallState = { p: copy(L.ball.p), v: copy(L.ball.v), w: copy(L.ball.w) };
+      let t = 0;
+      let score = Infinity;
+      while (t < 3.2) {
+        const prevZ = b.p.z;
+        stepBall(b, t, null);
+        t += DT;
+        if (tgt.kind === 'goal') {
+          if (prevZ > 0 && b.p.z <= 0) {
+            const inGoal = Math.abs(b.p.x) < 3.4 && b.p.y > 0.15 && b.p.y < 2.3;
+            score = Math.abs(b.p.x - tgt.p.x) + Math.abs(b.p.y - tgt.p.y) * 0.5 + (inGoal ? 0 : 6);
+            break;
+          }
+        } else if (step(t)) {
+          const dh = Math.hypot(b.p.x - tgt.p.x, b.p.z - tgt.p.z);
+          const hy = tgt.kind === 'head' ? Math.abs(b.p.y - 1.9) : Math.max(0, b.p.y - 0.7) * 2;
+          // Feet: it has to arrive at a pace he can control.
+          const pace = tgt.kind === 'feet' ? Math.max(0, len(b.v) - 16) * 0.3 : 0;
+          score = Math.min(score, dh + hy + pace);
+        }
+      }
+      score += Math.abs(x) * 0.4; // a clean, straight strike wins a tie
+      if (score < bestScore) {
+        bestScore = score;
+        best = { x, y };
+      }
+    }
+  return best;
+}
+/** Sample the flight every few steps (the sweet-spot search doesn't need every 1/480 s). */
+const step = (t: number) => Math.round(t / DT) % 6 === 0;
+
+/** Skill moves your players pull out to beat a challenge (picked by the engine, not you). */
+export const SKILLS = ['BODY FEINT!', 'ROULETTE!', 'STEP-OVER!', 'CHOP!', 'DRAG-BACK!', 'NUTMEG!'];
+
 export function launch(setup: ShotSetup, input: ShotInput): Launch {
+  if (setup.controls === 'drag') return strikeLaunch(setup, input);
   const { sweet } = setup;
   const off = Math.max(0, Math.abs(input.power - sweet.center) - sweet.width / 2);
   const perfect = off === 0;
@@ -320,6 +437,8 @@ export interface ShotResult {
   contactBy: number; // mover index who made contact (-1: none)
   quality: number; // 0..1 contact/delivery quality
   received: { x: number; z: number } | null; // passage pass: where your teammate took it
+  beat: string | null; // drag controls: the skill move that beat a challenge on the kick
+  beatBy: number; // ...and who it beat (mover index)
 }
 
 export interface ShotRecord {
@@ -477,10 +596,10 @@ function collideNet(b: BallState, prev: V3, inside: boolean): { kind: 'net' | 's
 function attackTheBall(setup: ShotSetup, ball0: BallState, elapsed = 0): Mover[] {
   // Movers already on the move while you lined it up: restart their paths from where they are now.
   const movers = setup.movers.map((m) => {
-    if (!m.pre || elapsed <= 0) return { ...m };
-    const p = moverAt(m, 0, elapsed);
     // A pass played into a move: runners burst onto it, their markers chase.
     const burst = setup.receive === 'control' ? (m.role === 'mate' ? 7.2 : m.contest ? 7.2 * (0.86 + 0.14 * setup.difficulty) : 0) : 0;
+    if (!m.pre || elapsed <= 0) return { ...m, speed: Math.max(m.speed, burst) };
+    const p = moverAt(m, 0, elapsed);
     return { ...m, from: v3(p.x, 0, p.z), pre: false, delay: Math.max(0, m.delay - elapsed), speed: Math.max(m.speed, burst) };
   });
   const header = setup.receive === 'header';
@@ -567,7 +686,7 @@ export function contactLaunch(setup: ShotSetup, input: ShotInput, pos: V3, q: nu
 export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
   const elapsed = Math.round((input.elapsed ?? 0) * 20) / 20;
   const timingMode = setup.controls === 'timing';
-  const r = rng(hashNums(setup.seed * 13 + 5, input.yaw, input.elev, input.power, input.timing ?? -1));
+  const r = rng(hashNums(setup.seed * 13 + 5, input.yaw, input.elev, input.power, input.timing ?? -1, input.contact.x, input.contact.y));
   // Who/where the keeper is when the ball is struck.
   const kSetup = setup.rush ? { ...setup.keeper, ...rushKeeperAt(setup, elapsed) } : setup.keeper;
   const keeper = new Keeper(kSetup, rng(hashNums(setup.seed * 7 + 3, input.yaw, input.power)));
@@ -635,6 +754,8 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
   let cleared = false;
   let clearT = -1;
   let tackled = false;
+  let beat: string | null = null; // a skill move to beat the challenge on the kick
+  let beatBy = -1;
   let shotFrom = copy(setup.ball);
   let maxY = 0;
   let mistimed = false;
@@ -672,6 +793,38 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
     endT = 1.6;
   } else {
     ev(0, 'kick', b.p, L.speed);
+    if (setup.controls === 'drag') {
+      // Someone close slides in as you strike it. A clean contact gets it away (or your man
+      // beats him with a skill); a scuffed one can be nicked off your toe.
+      let best = -1;
+      let bd = 3.2;
+      movers.forEach((m, i) => {
+        if (m.role !== 'def') return;
+        const p = moverAt(m, 0, elapsed);
+        const d = Math.hypot(p.x - b.p.x, p.z - b.p.z);
+        if (d < bd) {
+          bd = d;
+          best = i;
+        }
+      });
+      if (best >= 0) {
+        const near = (3.2 - bd) / 3.2;
+        if (!L.perfect && r() < near * (0.3 + 0.7 * L.spray)) {
+          const p = moverAt(movers[best], 0, elapsed);
+          const away = norm(v3(b.p.x - p.x + 0.3, 0, b.p.z - p.z));
+          b.v = v3(away.x * 5, 1.2, away.z * 5);
+          b.w = v3();
+          knuckle = null;
+          tackled = true;
+          contactBy = best;
+          ev(0.05, 'tackle', b.p, 5);
+          endT = 1.6;
+        } else {
+          beat = L.perfect || r() < 0.5 ? SKILLS[Math.floor(r() * SKILLS.length)] : null;
+          beatBy = best;
+        }
+      }
+    }
   }
 
   const finishMate = (i: number, kind: 'header' | 'feet') => {
@@ -892,11 +1045,11 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
   let note: string | null = null;
   if (tackled) {
     tier = 'miss';
-    label = 'CLOSED DOWN';
-    note = 'Get your shot away quicker';
+    label = setup.controls === 'drag' ? 'TACKLED' : 'CLOSED DOWN';
+    note = setup.controls === 'drag' ? 'A cleaner contact gets it away' : 'Get your shot away quicker';
   } else if (received) {
     tier = 'pass';
-    label = quality > 0.8 ? 'PERFECT PASS' : quality > 0.5 ? 'FOUND HIM' : 'HE TAKES IT';
+    label = quality > 0.8 ? 'SLICK!' : quality > 0.5 ? 'GOOD!' : 'NICE!';
   } else if (assistMoment && contactT < 0 && !isGoal) {
     tier = 'miss';
     label = cleared ? (setup.receive === 'header' ? 'CLEARED' : 'INTERCEPTED') : setup.receive === 'header' ? 'NOBODY THERE' : 'MISPLACED';
@@ -991,6 +1144,8 @@ export function simulateShot(setup: ShotSetup, input: ShotInput): ShotRecord {
     contactBy,
     quality,
     received,
+    beat,
+    beatBy,
   };
 
   return {

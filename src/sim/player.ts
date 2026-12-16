@@ -59,18 +59,24 @@ export const overall = (s: Stats) => Math.round((s.shooting + s.passing + s.powe
 /** Muscle on the character model follows power (0.1 skinny .. 0.9 strong). */
 export const muscleFor = (s: Stats) => Math.max(0.1, Math.min(0.9, 0.1 + ((s.power - 30) / 60) * 0.8));
 
-/** Your stats applied to a moment you're taking. 50 is neutral. */
+/** Your stats applied to a moment you're taking. 50 is neutral. (With drag controls the sweet-spot
+ * radius comes from shooting/passing too: see sweetRadius.) */
 export function applyStats(setup: ShotSetup, s: Stats): ShotSetup {
   const pass = setup.receive === 'control' || setup.type === 'pass' || setup.type === 'corner';
   const touch = pass ? s.passing : s.shooting;
   const out: ShotSetup = { ...setup, sweet: { ...setup.sweet, width: setup.sweet.width * (0.7 + (0.6 * touch) / 100) } };
   if (!pass) out.speed = [setup.speed[0], setup.speed[1] + (s.power - 50) * 0.06];
-  if (setup.window != null) {
-    // Composure: you get a little longer before they're on you (the closers arrive later).
-    const w = Math.max(1.6, setup.window + ((s.composure - 50) / 100) * 1.2);
-    const k = setup.window / w;
-    out.window = w;
-    out.movers = setup.movers.map((m) => (m.role === 'def' && m.pre && !m.contest ? { ...m, speed: m.speed * k } : m));
-  }
+  // Composure: more room before whoever's closing you down gets there (and, with the old
+  // countdown controls, a little longer to shoot).
+  const room = 1 + ((s.composure - 50) / 100) * 0.4;
+  out.movers = setup.movers.map((m) => {
+    if (m.role !== 'def' || m.contest) return m;
+    const B = setup.ball;
+    return { ...m, from: { x: B.x + (m.from.x - B.x) * room, y: 0, z: B.z + (m.from.z - B.z) * room } };
+  });
+  if (setup.window != null) out.window = Math.max(1.6, setup.window + ((s.composure - 50) / 100) * 1.2);
   return out;
 }
+
+/** Drag controls: how close to the sweet spot counts as perfect. Better touch, bigger target. */
+export const sweetRadius = (pass: boolean, s: Stats, difficulty: number) => (0.12 + 0.1 * ((pass ? s.passing : s.shooting) / 100)) * (1 - 0.2 * difficulty);

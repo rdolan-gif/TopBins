@@ -34,6 +34,28 @@ export function randomMomentType(seed: number): MomentType {
 }
 
 export function generateMoment(type: MomentType, seed: number, level = 0): ShotSetup {
+  return toDrag(momentFor(type, seed, level));
+}
+
+/**
+ * One control for everything but headers and volleys: pull back to aim, tap the ball (DESIGN.md
+ * section 3, "Controls"). No countdown while you aim: whoever was closing you down is already
+ * close, and slides in as you strike it. Runners wait for the pass, then burst onto it.
+ */
+export function toDrag(s: ShotSetup): ShotSetup {
+  if (s.controls === 'timing') return s;
+  const movers = s.movers.map((m) => {
+    if (m.role === 'def' && m.pre && !m.contest) {
+      const from = add(m.from, scale(sub(m.to, m.from), 0.8));
+      return { ...m, from, pre: false };
+    }
+    if (m.pre) return { ...m, pre: false };
+    return m;
+  });
+  return { ...s, controls: 'drag', window: null, movers, runup: Math.min(s.runup || 0.85, s.type === 'freekick' || s.type === 'penalty' || s.type === 'corner' ? 0.85 : 0.3) };
+}
+
+function momentFor(type: MomentType, seed: number, level = 0): ShotSetup {
   const L = clamp(level, 0, 1);
   switch (type) {
     case 'freekick':

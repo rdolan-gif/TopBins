@@ -3,7 +3,7 @@
 // chance. Each step is an ordinary ShotSetup, generated from where the ball is.
 
 import { DEG, add, clamp, len, norm, rng, scale, sub, v3, V3 } from './math';
-import { ballAt, base, edgeAt, flat, generateMoment, keeperFor, oneOnOneAt } from './moments';
+import { ballAt, base, edgeAt, flat, generateMoment, keeperFor, oneOnOneAt, toDrag } from './moments';
 import type { MomentType, Mover, ShotSetup } from './shot';
 
 export type PassageStart = 'freekick' | 'penalty' | 'corner' | 'throwin' | 'regain';
@@ -115,15 +115,16 @@ export function passStep(seed: number, L: number, ball: V3, nMates: number, fina
     const from = add(to, final ? v3((r() * 2 - 1) * 3, 0, 9 + r() * 5) : v3((r() < 0.5 ? -1 : 1) * (2 + r() * 2), 0, 3 + r() * 3));
     const speed = len(sub(to, from)) / runFor;
     movers.push({ role: 'mate', from, to, speed, delay: 0, pre: true, block: false, contest: false });
-    // His marker sits goal-side and a little off and tracks the run; better leagues mark tighter.
+    // One runner is always free; the others have a marker goal-side who tracks the run.
+    if (i === nMates - 1 && nMates > 1) continue;
     const gap = 1.5 - 0.5 * L;
     const off = v3((r() < 0.5 ? -1 : 1) * gap, 0, -gap);
     const mFrom = add(from, off);
     const mTo = add(to, scale(off, 0.6));
     movers.push({ role: 'def', from: mFrom, to: mTo, speed: (len(sub(mTo, mFrom)) / runFor) * (0.92 + 0.16 * L), delay: 0.15, pre: true, block: false, contest: true });
   }
-  // Someone closing you down: the pass has to go before he arrives.
-  const press = add(flat(ball), scale(norm(v3(r() * 2 - 1, 0, -1)), 8 + r() * 2));
+  // Someone close to you, who'll slide in as you play it.
+  const press = add(flat(ball), scale(norm(v3(r() * 2 - 1, 0, -1)), 3.4 + r() * 1.5));
   const at = sub(flat(ball), scale(norm(sub(flat(ball), press)), 0.9));
   movers.push({ role: 'def', from: press, to: at, speed: len(sub(at, press)) / window, delay: 0, pre: true, block: true, contest: false });
   s.movers = movers;
@@ -136,7 +137,7 @@ export function passStep(seed: number, L: number, ball: V3, nMates: number, fina
   // Look over the runs.
   const mid = movers.filter((m) => m.role === 'mate').reduce((a, m) => add(a, scale(m.to, 1 / nMates)), v3());
   s.view = { from: ball, dir: norm(add(scale(norm(sub(mid, flat(ball))), 0.6), scale(toGoal, 0.4))), height: 7.5, back: 8 };
-  return s;
+  return toDrag(s);
 }
 
 /** The chance at the end of a move: through on goal, or a shot with defenders closing. */
@@ -144,7 +145,7 @@ export function shotStep(seed: number, L: number, at: { x: number; z: number }):
   const ball = ballAt(at.x, Math.max(9, at.z));
   const s = ball.z < 17 && Math.abs(ball.x) < 11 ? oneOnOneAt(seed, L, ball) : edgeAt(seed, L, ball);
   if (s.type === 'edge') s.title = ball.z > 26 ? 'LONG RANGE' : 'SHOOT!';
-  return s;
+  return toDrag(s);
 }
 
 /** The first step of a passage. Set pieces reuse the dedicated moments. */

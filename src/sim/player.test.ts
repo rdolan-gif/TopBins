@@ -34,10 +34,8 @@ describe('player stats', () => {
     const strong = applyStats(setup, { shooting: 80, passing: 80, power: 80, composure: 80 });
     expect(strong.sweet.width).toBeGreaterThan(weak.sweet.width);
     expect(strong.speed[1]).toBeGreaterThan(weak.speed[1]);
-    expect(strong.window!).toBeGreaterThan(weak.window!);
-    // The closers arrive at the new window.
-    const closer = (x: typeof setup) => x.movers.find((m) => m.role === 'def' && m.pre)!;
-    const t = (x: typeof setup) => Math.hypot(closer(x).to.x - closer(x).from.x, closer(x).to.z - closer(x).from.z) / closer(x).speed;
-    expect(t(strong)).toBeGreaterThan(t(weak));
+    // Composure: whoever's closing you down starts further off.
+    const gap = (x: typeof setup) => Math.min(...x.movers.filter((m) => m.role === 'def' && !m.contest).map((m) => Math.hypot(m.from.x - x.ball.x, m.from.z - x.ball.z)));
+    expect(gap(strong)).toBeGreaterThan(gap(weak));
   });
 });

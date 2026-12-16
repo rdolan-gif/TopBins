@@ -1,7 +1,7 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { live, RUNUP } from '../game/live';
+import { DRIBBLE, live, RUNUP } from '../game/live';
 import { ballAt, keeperAt, wallAt } from '../game/playback';
 import { useGame } from '../game/store';
 import { BALL_R } from '../sim/constants';
@@ -106,6 +106,13 @@ export function Ball() {
     const t = shotTime();
     if (t === null || !s.record) {
       m.position.set(s.setup.ball.x, BALL_R, s.setup.ball.z);
+      const d = live.dribbleFrom;
+      if (d) {
+        // Carried at his feet: rolls along a stride ahead of him.
+        const k = Math.min(1, live.dribbleT / DRIBBLE);
+        m.position.set(d.x + (s.setup.ball.x - d.x) * k, BALL_R, d.z + (s.setup.ball.z - d.z) * k);
+        m.rotateX(-0.25);
+      }
       last.current.t = -1;
     } else {
       ballAt(s.record, t, out);
@@ -173,7 +180,7 @@ export function AimPreview() {
 
   useFrame(() => {
     const s = useGame.getState();
-    const show = (s.phase === 'aim' || s.phase === 'power') && s.setup.controls !== 'swipe';
+    const show = (s.phase === 'aim' || s.phase === 'power') && s.setup.controls !== 'swipe' && s.setup.controls !== 'drag';
     mesh.visible = show;
     shadows.visible = show;
     stalk.visible = show;
@@ -309,7 +316,8 @@ export function Taker() {
     star.visible = !!s.cast?.hero.you && !!s.match && s.setup.receive === 'control';
     star.rotation.y += dt * 2.5;
     // Headers/volleys: you're one of the movers, not standing over a dead ball.
-    const show = s.setup.controls !== 'timing' && s.phase !== 'celebrate';
+    // Hidden for the close-up of the ball (the camera is where he's standing).
+    const show = s.setup.controls !== 'timing' && s.phase !== 'celebrate' && s.phase !== 'contact';
     rig.root.visible = show;
     blob.visible = show;
     if (!show) return;
@@ -325,7 +333,15 @@ export function Taker() {
     resetPose(rig);
     let pos = start;
     let face = new THREE.Vector3(B.x - start.x, 0, B.z - start.z).normalize();
-    if (s.phase === 'aim' || s.phase === 'power') {
+    if (s.phase === 'aim' && live.dribbleFrom) {
+      // Carrying it after the pass: run from where he took it.
+      const k = Math.min(1, live.dribbleT / DRIBBLE);
+      const d = live.dribbleFrom;
+      const from = new THREE.Vector3(d.x, 0, d.z).addScaledVector(fv, -0.6);
+      pos = from.lerp(start, k);
+      face = new THREE.Vector3(B.x - d.x, 0, B.z - d.z).normalize();
+      poseRun(rig, (live.dribbleT * 1.6) % 1, 0);
+    } else if (s.phase === 'aim' || s.phase === 'power') {
       poseSet(rig, live.clock, s.phase === 'power' ? 1 : 0);
     } else if (s.phase === 'runup') {
       const u = Math.min(1, live.runT / runup);
@@ -545,6 +561,8 @@ export function BallTrail() {
     const rec = s.record;
     const tier = rec.result.tier;
     const hot = tier === 'topbins' || tier === 'screamer';
+    // A perfect strike (drag controls) leaves a fat golden trail.
+    const glow = rec.launch.perfect && s.setup.controls === 'drag';
     // Fade the trail once the ball is dying.
     const fade = Math.max(0, Math.min(1, (rec.launch.speed - 8) / 10)) * Math.max(0, 1 - Math.max(0, t - (rec.result.goalT ?? rec.result.revealT)) * 2);
     for (let i = 0; i < N; i++) {
@@ -555,19 +573,19 @@ export function BallTrail() {
       d.set(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
       toCam.copy(camera.position).sub(a);
       side.crossVectors(d, toCam).normalize();
-      const w = 0.09 * (1 - i / N);
+      const w = (glow ? 0.17 : 0.09) * (1 - i / N);
       pos[i * 6] = a.x + side.x * w;
       pos[i * 6 + 1] = a.y + side.y * w;
       pos[i * 6 + 2] = a.z + side.z * w;
       pos[i * 6 + 3] = a.x - side.x * w;
       pos[i * 6 + 4] = a.y - side.y * w;
       pos[i * 6 + 5] = a.z - side.z * w;
-      const alpha = (1 - i / N) * 0.75 * fade;
+      const alpha = (1 - i / N) * (glow ? 0.95 : 0.75) * fade;
       for (let k = 0; k < 2; k++) {
         const o = (i * 2 + k) * 4;
         col[o] = 1;
-        col[o + 1] = hot ? 0.95 - (i / N) * 0.6 : 1;
-        col[o + 2] = hot ? 0.6 - (i / N) * 0.5 : 1;
+        col[o + 1] = glow ? 0.86 - (i / N) * 0.3 : hot ? 0.95 - (i / N) * 0.6 : 1;
+        col[o + 2] = glow ? 0.25 - (i / N) * 0.2 : hot ? 0.6 - (i / N) * 0.5 : 1;
         col[o + 3] = alpha;
       }
     }
@@ -799,4 +817,60 @@ export function RunArrows() {
     }
   });
   return <primitive object={group} />;
+}
+
+// ---------------------------------------------------------------------------
+// The pull-back arrow (drag controls): from the ball, the way it's going; longer = harder.
+
+export const arrowLength = (power: number) => 1.2 + power * 8;
+
+export function AimArrow() {
+  const { mesh, pos } = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(9 * 3);
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.MeshBasicMaterial({ color: '#ffd400', transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 4;
+    return { mesh, pos };
+  }, []);
+  useEffect(
+    () => () => {
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    },
+    [mesh],
+  );
+  useFrame(() => {
+    const s = useGame.getState();
+    mesh.visible = live.pulling && s.phase === 'aim' && s.setup.controls === 'drag';
+    if (!mesh.visible) return;
+    const B = s.setup.ball;
+    const d = yawDir(s.setup.toGoal, live.pullYaw);
+    const L = arrowLength(live.pullPower);
+    const px = -d.z;
+    const pz = d.x;
+    const w = 0.28;
+    const head = Math.min(1.4, L * 0.35);
+    const sx = B.x + d.x * 0.35;
+    const sz = B.z + d.z * 0.35;
+    const tx = B.x + d.x * L;
+    const tz = B.z + d.z * L;
+    const bx = tx - d.x * head;
+    const bz = tz - d.z * head;
+    const y = 0.04;
+    const v = [
+      sx + px * w, sz + pz * w, sx - px * w, sz - pz * w, bx + px * w, bz + pz * w,
+      sx - px * w, sz - pz * w, bx - px * w, bz - pz * w, bx + px * w, bz + pz * w,
+      bx + px * w * 2.6, bz + pz * w * 2.6, bx - px * w * 2.6, bz - pz * w * 2.6, tx, tz,
+    ];
+    for (let i = 0; i < 9; i++) {
+      pos[i * 3] = v[i * 2];
+      pos[i * 3 + 1] = y;
+      pos[i * 3 + 2] = v[i * 2 + 1];
+    }
+    mesh.geometry.attributes.position.needsUpdate = true;
+  });
+  return <primitive object={mesh} />;
 }

@@ -31,21 +31,28 @@ for (let mv = 0; mv < 2; mv++) {
     await page.screenshot({ path: `${out}/p-${mv}-${step}-aim0.png` });
     await page.waitForTimeout(1500);
     await page.screenshot({ path: `${out}/p-${mv}-${step}-aim.png` });
+    await page.waitForFunction(() => !window.__topbins.live.dribbleFrom, null, { timeout: 5000 });
     const info = await page.evaluate(() => {
       const { useGame } = window.__topbins;
       const s = useGame.getState();
       const st = s.setup;
-      if (st.type === 'pass') {
+      const yawTo = (x, z) => {
+        const d = { x: x - st.ball.x, z: z - st.ball.z };
+        return Math.atan2(st.toGoal.x * d.z - st.toGoal.z * d.x, st.toGoal.x * d.x + st.toGoal.z * d.z);
+      };
+      if (st.receive === 'control') {
         // Pass to a runner, preferring you if you're making a run.
         const mates = st.movers.filter((m) => m.role === 'mate');
         const youK = s.cast.mates.findIndex((p) => p.you);
         const m = mates[youK >= 0 ? youK : 0];
         const d = Math.hypot(m.to.x - st.ball.x, m.to.z - st.ball.z);
-        const power = Math.min(1, Math.max(0, (8 + d * 0.45 - st.speed[0]) / (st.speed[1] - st.speed[0])));
-        s.swipeShot({ x: m.to.x, y: 0, z: m.to.z }, power, 0);
-        return { kind: 'pass', to: youK >= 0 ? 'YOU' : s.cast.mates[0].name, from: s.cast.hero.name };
+        const power = Math.min(1, Math.max(0, (9 + d * 0.35 - st.speed[0]) / (st.speed[1] - st.speed[0])));
+        s.releaseAim(yawTo(m.to.x, m.to.z), power);
+        useGame.getState().strike(useGame.getState().sweet);
+        return { kind: 'pass', to: youK >= 0 ? 'YOU' : s.cast.mates[youK >= 0 ? youK : 0].name, from: s.cast.hero.name };
       }
-      s.swipeShot({ x: 2.4 * Math.sign(st.ball.x || 1) * -1, y: 1.6, z: 0 }, st.sweet.center, 0);
+      s.releaseAim(yawTo(st.ball.x > 0 ? -2.4 : 2.4, 0), 0.75);
+      useGame.getState().strike(useGame.getState().sweet);
       return { kind: 'shot', by: s.cast.hero.name, type: st.type };
     });
     await page.waitForTimeout(700);

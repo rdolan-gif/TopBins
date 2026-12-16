@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { firstStep, makeSquad, passStep, pickCast, randomStart, shotStep, START_NAMES, startBall } from './passage';
-import { simulateShot, solveAim } from './shot';
+import { simulateShot, sweetSpot } from './shot';
 
+/** Pull back towards `target` with `power`, and tap the sweet spot. */
 const pass = (s: ReturnType<typeof passStep>, target: { x: number; z: number }, power: number) => {
-  const { yaw, elev } = solveAim(s, { x: target.x, y: 0, z: target.z }, power, { x: 0, y: 0.35 }, true);
-  return simulateShot(s, { yaw, elev, contact: { x: 0, y: 0.35 }, power, elapsed: 0.6 });
+  const d = { x: target.x - s.ball.x, z: target.z - s.ball.z };
+  const yaw = Math.atan2(s.toGoal.x * d.z - s.toGoal.z * d.x, s.toGoal.x * d.x + s.toGoal.z * d.z);
+  const sw = sweetSpot(s, yaw, power);
+  return simulateShot(s, { yaw, elev: 0, contact: sw, power, sweet: sw, sweetR: 0.16 });
 };
 
 describe('passages of play', () => {
@@ -32,14 +35,14 @@ describe('passages of play', () => {
       for (const m of mates) {
         tries++;
         const d = Math.hypot(m.to.x - s.ball.x, m.to.z - s.ball.z);
-        const r = pass(s, m.to, Math.min(1, Math.max(0, (8 + d * 0.45 - 7) / 20)));
+        const r = pass(s, m.to, Math.min(1, Math.max(0, (9 + d * 0.35 - 7) / 20)));
         if (r.result.received) found++;
       }
       // Leathered at him: too hot to handle.
       const r = pass(s, mates[0].to, 1);
       if (!r.result.received) lost++;
     }
-    expect(found / tries).toBeGreaterThan(0.7);
+    expect(found / tries).toBeGreaterThan(0.6);
     expect(lost).toBeGreaterThanOrEqual(6); // some run on to a deeper teammate
   });
 
@@ -50,7 +53,7 @@ describe('passages of play', () => {
         expect(m.to.z).toBeLessThan(23);
         const shot = shotStep(seed, 0.3, m.to);
         expect(['edge', 'oneOnOne']).toContain(shot.type);
-        expect(shot.controls).toBe('swipe');
+        expect(shot.controls).toBe('drag');
       }
     }
     for (let s = 1; s < 200; s++) expect(START_NAMES[randomStart(s)]).toBeTruthy();

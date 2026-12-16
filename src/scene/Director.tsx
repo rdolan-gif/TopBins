@@ -2,9 +2,10 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { audio } from '../game/audio';
-import { live, RUNUP } from '../game/live';
+import { DRIBBLE, live, RUNUP } from '../game/live';
 import { CELEBRATE_SECONDS, celebrationCamera, celebState } from './Celebration';
 import { ballAt } from '../game/playback';
+import { yawDir } from '../sim/shot';
 import { HUB_CAM, HUB_LOOK } from './HubPlayer';
 import { useGame } from '../game/store';
 
@@ -34,6 +35,11 @@ export function Director() {
     live.flash = Math.max(0, live.flash - dt * 3);
     const s = useGame.getState();
 
+    // A carry after receiving a pass: control comes back when he's done.
+    if (live.dribbleFrom && s.phase === 'aim') {
+      live.dribbleT += dt;
+      if (live.dribbleT >= DRIBBLE) live.dribbleFrom = null;
+    }
     // Open play: the clock runs while you line it up.
     if ((s.phase === 'aim' || s.phase === 'power') && s.setup.window) {
       live.aimT += dt;
@@ -209,8 +215,10 @@ export function CameraRig() {
     const s = useGame.getState();
     const B = s.setup.view.from;
     const g = s.setup.view.dir;
-    // Passes in a move: a wider, higher view that takes in the runs.
-    const wide = s.setup.receive === 'control';
+    // Open play (passes in a move, and the shot at the end): one high camera that takes in the runs
+    // and the goal. Set pieces keep the view from behind the ball.
+    const t0 = s.setup.type;
+    const wide = s.setup.receive === 'control' || (s.setup.controls === 'drag' && (t0 === 'edge' || t0 === 'oneOnOne' || t0 === 'pass'));
     const dist = wide ? 10 : Math.max(8, Math.hypot(B.x, B.z));
     const aspect = size.width / size.height;
     const baseFov = aimCamera(B, g, dist, aspect, tmpPos, tmpLook, s.setup.view.height, s.setup.view.back, wide ? 76 : 62);
@@ -227,6 +235,11 @@ export function CameraRig() {
         }
       cx /= n;
       cz /= n;
+      // A shot: look between the ball and the goal.
+      if (n === 1) {
+        cx = B.x * 0.45;
+        cz = B.z * 0.45;
+      }
       const dx = cx - B.x;
       const dz = cz - B.z;
       const dl = Math.max(1, Math.hypot(dx, dz));
@@ -238,7 +251,15 @@ export function CameraRig() {
     let follow = 6; // smoothing rate
     const replay = s.phase === 'replay';
 
-    if (s.phase === 'runup') {
+    if (s.phase === 'contact') {
+      // The close-up: low behind the ball, looking where it's going. Tap where you strike it.
+      const d = yawDir(s.setup.toGoal, s.yaw);
+      const bp = s.setup.ball;
+      tmpPos.set(bp.x - d.x * 1.35, 0.4, bp.z - d.z * 1.35);
+      tmpLook.set(bp.x + d.x * 8, 0.75, bp.z + d.z * 8);
+      fov = 50;
+      follow = 9;
+    } else if (s.phase === 'runup') {
       const u = Math.min(1, live.runT / (s.setup.runup || RUNUP));
       tmpPos.y -= u * 0.2;
       fov = baseFov - u * 3;
