@@ -25,6 +25,45 @@ function spinLabel(x: number, y: number) {
   return parts.length ? parts.join(' + ') : 'Driven';
 }
 
+/** Where the ball is on screen (px), for deciding whether a touch is a pull-back or a look around. */
+function ballOnScreen(el: HTMLElement) {
+  const cam = live.camera;
+  if (!cam) return null;
+  const B = useGame.getState().setup.ball;
+  const r = el.getBoundingClientRect();
+  const sp = new THREE.Vector3(B.x, B.y, B.z).project(cam);
+  return { x: r.left + ((sp.x + 1) / 2) * r.width, y: r.top + ((1 - sp.y) / 2) * r.height };
+}
+
+/** Pan the camera by a finger's movement: the pitch follows the finger. */
+function panBy(dx: number, dy: number) {
+  const cam = live.camera;
+  if (!cam) return;
+  const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+  right.y = 0;
+  right.normalize();
+  const fwd = cam.getWorldDirection(new THREE.Vector3());
+  fwd.y = 0;
+  fwd.normalize();
+  // Metres per pixel at the middle of the view.
+  const hit = new THREE.Vector3();
+  const ray = new THREE.Ray(cam.position.clone(), cam.getWorldDirection(new THREE.Vector3()));
+  const d = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit) ? cam.position.distanceTo(hit) : 25;
+  const k = (2 * d * Math.tan((cam.fov * DEG) / 2)) / window.innerHeight;
+  const p = live.camPan;
+  p.x += -right.x * dx * k + fwd.x * dy * k * 1.4;
+  p.z += -right.z * dx * k + fwd.z * dy * k * 1.4;
+  const l = Math.hypot(p.x, p.z);
+  if (l > 30) {
+    p.x *= 30 / l;
+    p.z *= 30 / l;
+  }
+}
+
+const ZOOM_MIN = 0.6;
+const ZOOM_MAX = 1.9;
+const zoomTo = (z: number) => (live.camZoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)));
+
 /** Drag controls: the screen direction of a pull-back -> a yaw for the ball (it goes the other way). */
 function pullToYaw(dx: number, dy: number, el: HTMLElement): number | null {
   const s = useGame.getState();
@@ -110,7 +149,11 @@ function PullLabel() {
 function GestureLayer() {
   const layer = useRef<HTMLDivElement>(null);
   const phase = useGame((s) => s.phase);
-  const drag = useRef<{ x: number; y: number; yaw: number; elev: number; id: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; yaw: number; elev: number; id: number; mode: 'pull' | 'pan' } | null>(null);
+  // Every finger on the glass (for the pinch), and the pinch in progress.
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ d: number; zoom: number; mx: number; my: number } | null>(null);
+  const lastPhase = useRef(phase);
   const [dragged, setDragged] = useState(false);
   const type = useGame((s) => s.setup.type);
   const controls = useGame((s) => s.setup.controls);
@@ -130,8 +173,32 @@ function GestureLayer() {
     if (phase === 'aim') {
       setDragged(false);
       live.pulling = false;
+      // A new decision looks from the default spot again (coming back from the strike screen keeps it).
+      if (lastPhase.current !== 'contact') live.camPan = { x: 0, z: 0 };
     }
+    lastPhase.current = phase;
   }, [phase]);
+  useEffect(() => {
+    // Desktop: the mouse wheel zooms.
+    const el = layer.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (useGame.getState().phase !== 'aim') return;
+      e.preventDefault();
+      zoomTo(live.camZoom * Math.exp(e.deltaY * 0.0012));
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, []);
+  const pinchState = () => {
+    const [a, b] = [...touches.current.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  };
+  const lift = (id: number) => {
+    touches.current.delete(id);
+    if (touches.current.size < 2) pinch.current = null;
+    if (touches.current.size === 0) live.camUser = false;
+  };
   return (
     <div
       ref={layer}
@@ -159,12 +226,44 @@ function GestureLayer() {
         } catch {
           /* capture is a nicety */
         }
-        drag.current = { x: e.clientX, y: e.clientY, yaw: s.yaw, elev: s.elev, id: e.pointerId };
+        touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (touches.current.size >= 2) {
+          // Two fingers: pinch to zoom (and drag the pair to pan). Drops any pull in progress.
+          drag.current = null;
+          live.pulling = false;
+          live.camUser = true;
+          const p = pinchState();
+          pinch.current = { ...p, zoom: live.camZoom };
+          return;
+        }
+        // One finger: on or near your man it's a pull-back; anywhere else it looks around.
+        let mode: 'pull' | 'pan' = 'pull';
+        if (s.setup.controls === 'drag') {
+          const b = ballOnScreen(layer.current!);
+          const near = Math.max(90, window.innerWidth * 0.22);
+          if (b && Math.hypot(e.clientX - b.x, e.clientY - b.y) > near) mode = 'pan';
+        }
+        if (mode === 'pan') live.camUser = true;
+        drag.current = { x: e.clientX, y: e.clientY, yaw: s.yaw, elev: s.elev, id: e.pointerId, mode };
       }}
       onPointerMove={(e) => {
+        const prev = touches.current.get(e.pointerId);
+        if (prev) touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pinch.current && touches.current.size >= 2) {
+          const p = pinchState();
+          zoomTo(pinch.current.zoom * Math.pow(pinch.current.d / Math.max(20, p.d), 0.7));
+          panBy(p.mx - pinch.current.mx, p.my - pinch.current.my);
+          pinch.current.mx = p.mx;
+          pinch.current.my = p.my;
+          return;
+        }
         const d = drag.current;
         if (!d || d.id !== e.pointerId) return;
         const s = useGame.getState();
+        if (d.mode === 'pan') {
+          if (prev) panBy(e.clientX - prev.x, e.clientY - prev.y);
+          return;
+        }
         if (s.setup.controls === 'drag') {
           const dx = e.clientX - d.x;
           const dy = e.clientY - d.y;
@@ -181,10 +280,13 @@ function GestureLayer() {
         s.setAim(d.yaw + (e.clientX - d.x) * YAW_PER_PX, d.elev - (e.clientY - d.y) * ELEV_PER_PX);
         if (!dragged) setDragged(true);
       }}
-      onPointerUp={() => {
+      onPointerUp={(e) => {
+        lift(e.pointerId);
+        const d = drag.current;
+        if (!d || d.id !== e.pointerId) return;
         drag.current = null;
         const s = useGame.getState();
-        if (s.setup.controls === 'drag' && live.pulling) {
+        if (d.mode === 'pull' && s.setup.controls === 'drag' && live.pulling) {
           live.pulling = false;
           if (live.pullPower > 0.04) {
             audio.tick();
@@ -192,12 +294,14 @@ function GestureLayer() {
           }
         }
       }}
-      onPointerCancel={() => {
+      onPointerCancel={(e) => {
+        lift(e.pointerId);
         drag.current = null;
         live.pulling = false;
       }}
     >
       {phase === 'aim' && !dragged && <div className={`hint ${controls === 'drag' ? 'no-arrows' : ''}`}>{hint}</div>}
+      {phase === 'aim' && controls === 'drag' && <div className="look-hint">Pull from the ball · drag elsewhere to look · pinch to zoom</div>}
       {phase === 'contact' && (
         <>
           <div className="hint tap-hint no-arrows">Tap the ball to strike</div>

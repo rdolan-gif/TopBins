@@ -53,6 +53,8 @@ export interface PlayState {
   knuckle: Knuckle | null;
   owner: number; // id on the ball, -1 when it's loose
   intended: number; // who a pass in flight is going to (-1: nobody in particular)
+  support: number; // a second teammate attacking a loose ball (-1)
+  readT: number; // next time they re-read the ball's flight
   hunter: number; // a defender going for it (-1)
   lastKicker: number;
   kickT: number;
@@ -112,6 +114,8 @@ export function newPlay(start: PassageStart, seed: number, squad: Player[], carr
     knuckle: null,
     owner: c.id,
     intended: -1,
+    support: -1,
+    readT: 0,
     hunter: -1,
     lastKicker: -1,
     kickT: -1,
@@ -178,10 +182,10 @@ function predictPath(st: PlayState, secs = 3) {
 }
 
 /** The earliest point on the path he can get to while it's playable. */
-function earliestMeet(p: PlayPlayer, path: ReturnType<typeof predictPath>, speed: number, maxV: number) {
+function earliestMeet(p: PlayPlayer, path: ReturnType<typeof predictPath>, speed: number, maxV: number, slack = 0.15) {
   for (const s of path) {
-    if (s.y > 1.3 || s.v > maxV) continue;
-    if (dist(p.x, p.z, s.x, s.z) / speed <= s.t + 0.15) return s;
+    if (s.y > 1.5 || s.v > maxV) continue;
+    if (dist(p.x, p.z, s.x, s.z) / speed <= s.t + slack) return s;
   }
   return null;
 }
@@ -194,10 +198,16 @@ function think(st: PlayState, dt: number) {
   const gk = st.players.find((p) => p.side === 'gk')!;
   const pace = 0.9 + 0.2 * st.L;
 
+  // A ball in the air or rolling: teammates keep reading it and attack it.
+  if (!c && st.t >= st.readT) {
+    st.readT = st.t + 0.12;
+    readBall(st);
+  }
+
   // Ours off the ball: runs into space (the intended receiver goes to meet the ball).
   for (const p of us) {
     if (p.id === st.owner || p.state === 'kick') continue;
-    if (p.id === st.intended) continue;
+    if (p.id === st.intended || p.id === st.support) continue;
     p.retarget -= dt;
     if (p.retarget <= 0 || dist(p.x, p.z, p.tx, p.tz) < 0.8) pickRun(st, p);
   }
@@ -313,6 +323,7 @@ function receive(st: PlayState, p: PlayPlayer) {
   st.lastPasser = passer.squad;
   st.owner = p.id;
   st.intended = -1;
+  st.support = -1;
   st.hunter = -1;
   st.mode = 'carry';
   st.carryT = CARRY;
@@ -342,7 +353,7 @@ export function stepPlay(st: PlayState, dt: number) {
       // Someone gets to him while he's carrying it: beat him with a skill, or lose it.
       for (const q of st.players) {
         if (q.side !== 'them' || q.state === 'beaten' || dist(q.x, q.z, c.x, c.z) > 0.9) continue;
-        const keep = 0.45 + 0.35 * (st.composure / 100) - 0.2 * st.L;
+        const keep = 0.58 + 0.3 * (st.composure / 100) - 0.15 * st.L;
         if (st.r() < keep) {
           q.state = 'beaten';
           q.stateT = 0;
@@ -382,7 +393,7 @@ export function stepPlay(st: PlayState, dt: number) {
   for (const p of st.players) {
     if (p.id === st.lastKicker && fresh) continue;
     const d = dist(p.x, p.z, b.x, b.z);
-    if (p.side === 'us' && d < 0.95 && b.y < 1.15 && v < 17) {
+    if (p.side === 'us' && d < 1.25 && b.y < 1.6 && v < 20) {
       receive(st, p);
       return;
     }
@@ -412,6 +423,46 @@ export function stepPlay(st: PlayState, dt: number) {
   if (st.t > MAX_T) end(st, 'MOVE BROKE DOWN', 'timeout', 'out', -1);
 }
 
+/** Teammates react to the ball as it travels: the one who can get there first goes to meet it (adjusting as it
+ * curls or slows), a second man attacks it too, and if nobody can make it cleanly the nearest still chases. */
+function readBall(st: PlayState) {
+  const path = predictPath(st, 2.5);
+  const us = st.players.filter((p) => p.side === 'us' && !(p.id === st.lastKicker && st.t - st.kickT < 0.5));
+  const meets = us
+    .map((p) => ({ p, m: earliestMeet(p, path, ATTACK_SPRINT + 0.8, 20, 0.35) }))
+    .filter((x) => x.m)
+    .sort((a, b) => a.m!.t - b.m!.t);
+  st.intended = -1;
+  st.support = -1;
+  const go = (p: PlayPlayer, x: number, z: number) => {
+    p.tx = x;
+    p.tz = z;
+    p.speed = ATTACK_SPRINT + 0.8;
+  };
+  if (meets.length) {
+    st.intended = meets[0].p.id;
+    go(meets[0].p, meets[0].m!.x, meets[0].m!.z);
+    if (meets[1] && meets[1].m!.t < meets[0].m!.t + 1.2) {
+      st.support = meets[1].p.id;
+      go(meets[1].p, meets[1].m!.x, meets[1].m!.z);
+    }
+    return;
+  }
+  // Nobody can meet it cleanly: whoever's closest to where it'll be playable chases it anyway.
+  let best: { p: PlayPlayer; x: number; z: number; d: number } | null = null;
+  for (const s of path) {
+    if (s.y > 1.6) continue;
+    for (const p of us) {
+      const d = dist(p.x, p.z, s.x, s.z) - s.t * ATTACK_SPRINT;
+      if (!best || d < best.d) best = { p, x: s.x, z: s.z, d };
+    }
+  }
+  if (best && best.d < 8) {
+    st.intended = best.p.id;
+    go(best.p, best.x, best.z);
+  }
+}
+
 /** Your pass: the ball leaves his foot into the match. Receivers and interceptors read it. */
 export function kickPlay(st: PlayState, L: Launch) {
   const c = carrier(st);
@@ -422,6 +473,8 @@ export function kickPlay(st: PlayState, L: Launch) {
   st.lastKicker = c.id;
   st.kickT = st.t;
   st.mode = 'flight';
+  st.readT = st.t + 0.12;
+  st.support = -1;
   c.state = 'kick';
   c.stateT = 0;
   st.events.push({ t: st.t, type: 'kick', id: c.id, text: '' });

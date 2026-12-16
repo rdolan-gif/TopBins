@@ -60,7 +60,8 @@ One scheme for every kick (pass, shot, free kick, corner, penalty), modelled on 
 3. **Sweet spot:** the engine works out the ideal contact point for that aim and power. Hit it (within a radius that your stats widen and pressure shrinks) for a **perfect contact** and a glowing golden ball trail; the further away you tap, the more it sprays.
 4. **Too much power with too much loft** overhits it; power isn't free.
 5. Headers and volleys keep a **timing** tap as the cross arrives.
-6. **Full-length trajectory preview** (idea from playtesting): a possible boost or unlockable trait (*Vision*, *Dead-Ball Wizard*).
+6. **Look around while you decide:** a pull starts on or near the ball; one finger anywhere else pans across the pitch, two fingers pinch to zoom (mouse wheel on desktop). The pan resets for each decision; the zoom is kept for the match.
+7. **Full-length trajectory preview** (idea from playtesting): a possible boost or unlockable trait (*Vision*, *Dead-Ball Wizard*).
 
 Dribbling is engine-controlled: after a reception the man on the ball carries it for a moment, and may beat a man with an automatic skill move (labels like ELASTICO!, ROULETTE!) or be **TACKLED**. You can't steer or skip it.
 
@@ -100,7 +101,7 @@ The same inputs always produce the same flight, so players can learn and master 
 - **An attack is one continuous piece of match play**, not a series of stitched decisions. A small-sided match engine (4 of ours v 3 of theirs plus the keeper, more later) simulates every player in real time until the move produces a shot or breaks down:
   - teammates make runs into space, check back, overlap; the man on the ball dribbles;
   - defenders keep goal-side, mark runners, press the ball, read passes and **intercept** them or **tackle** the carrier; the keeper sweeps and claims loose balls;
-  - the match only pauses when your team has the ball and a decision is due. You pull back and tap; the ball leaves the foot into the live game, and whoever gets to it gets it (a pass behind the runner, too hot, into a defender or out of play ends the move);
+  - the match only pauses when your team has the ball and a decision is due. You pull back and tap; the ball leaves the foot into the live game, and whoever gets to it gets it. Teammates keep reading the ball in flight (adjusting to curl and pace, a second man attacking it too) and take anything below chest height they can reach (a pass behind the runner, too hot, into a defender or out of play ends the move);
   - aim at goal from a shooting position and the same gesture becomes a shot, with a keeper and defenders blocking from where they actually are.
 - Every attack starts **in the opposition half** (never a goal kick or a build-up from the back): **winning the ball back**, a **press**, a **counter-attack**, a **throw-in**, a **short corner**, or a **set piece** (direct free kick, wide free kick crossed in, corner, rarely a penalty).
 - **You control the whole team's passes**, like Score! Hero; your own player wears a **★ above his head**.

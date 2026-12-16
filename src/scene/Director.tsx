@@ -404,6 +404,18 @@ export function CameraRig() {
       fov = 50;
       follow = 2;
     }
+    if (s.screen === 'play' && !replay && (s.phase === 'aim' || (s.phase === 'live' && live.play))) {
+      // Your view while you line it up: pan across the pitch, pinch to zoom.
+      if (s.phase === 'aim') {
+        tmpPos.x += live.camPan.x;
+        tmpPos.z += live.camPan.z;
+        tmpLook.x += live.camPan.x;
+        tmpLook.z += live.camPan.z;
+      }
+      tmpPos.sub(tmpLook).multiplyScalar(live.camZoom).add(tmpLook);
+      tmpPos.y = Math.max(tmpPos.y, 0.6);
+      if (live.camUser) follow = Math.max(follow, 14);
+    }
     const st = state.current;
     const snap = !st.init || (replay && st.lastPhase !== 'replay') || (s.phase === 'celebrate' && st.lastPhase !== 'celebrate');
     st.lastPhase = s.phase;
