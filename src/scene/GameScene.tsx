@@ -3,6 +3,7 @@ import { Celebration } from './Celebration';
 import { Confetti } from './Confetti';
 import { AdaptiveDpr, CameraRig, Director } from './Director';
 import { Goal } from './Goal';
+import { HubPlayer } from './HubPlayer';
 import { Stadium } from './Stadium';
 
 export function GameScene() {
@@ -18,6 +19,7 @@ export function GameScene() {
       <Taker />
       <Movers />
       <Celebration />
+      <HubPlayer />
       <Ball />
       <BallTrail />
       <AimPreview />

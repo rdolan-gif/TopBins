@@ -12,7 +12,8 @@ import { live } from './live';
 import { TEAM_KITS, TeamKit } from './look';
 
 export type Phase = 'aim' | 'power' | 'runup' | 'cross' | 'flight' | 'result' | 'celebrate' | 'replay' | 'summary';
-export type Screen = 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime' | 'table' | 'seasonEnd';
+export type Screen = 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime' | 'seasonEnd';
+export type HubTab = 'home' | 'season' | 'train';
 
 export interface Kits {
   mine: TeamKit;
@@ -58,6 +59,7 @@ export interface Banner {
 
 interface GameState {
   screen: Screen;
+  hubTab: HubTab;
   club: Club;
   match: MatchState | null;
   kits: Kits;
@@ -101,7 +103,7 @@ interface GameState {
   goHome: () => void;
   startPractice: () => void;
   newMatch: () => void;
-  showScreen: (screen: Screen) => void;
+  openHub: (tab: HubTab) => void;
   nextSeason: () => void;
   kickOff: () => void;
   playMoment: () => void;
@@ -192,6 +194,7 @@ export const useGame = create<GameState>((set, get) => {
   return {
     ...freshKick(firstSeed, 0, loadMode(), loadNum('topbins.league', 1)),
     screen: 'home',
+    hubTab: 'home',
     club: careerClub(),
     match: null,
     kits: PRACTICE_KITS,
@@ -398,11 +401,14 @@ export const useGame = create<GameState>((set, get) => {
         kits: { mine: club.kit, opp: plan.opp.kit, oppKeeper: plan.opp.keeperKit },
       });
     },
-    showScreen: (screen) => set({ screen, match: null }),
+    openHub: (hubTab) => {
+      resetLive();
+      set({ screen: 'home', hubTab, match: null, practiceOpen: false, cast: null, passage: null });
+    },
     nextSeason: () => {
       useCareer.getState().startNextSeason();
       const club = careerClub();
-      set({ club, league: club.tier, screen: 'home', match: null });
+      set({ club, league: club.tier, screen: 'home', hubTab: 'home', match: null });
     },
     kickOff: () => set({ screen: 'interlude' }),
     playMoment: () => {

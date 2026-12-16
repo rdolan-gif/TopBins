@@ -5,6 +5,7 @@ import { audio } from '../game/audio';
 import { live, RUNUP } from '../game/live';
 import { CELEBRATE_SECONDS, celebrationCamera, celebState } from './Celebration';
 import { ballAt } from '../game/playback';
+import { HUB_CAM, HUB_LOOK } from './HubPlayer';
 import { useGame } from '../game/store';
 
 /** Playback speed for the current moment: slow motion around the goal, a beat on woodwork. */
@@ -310,7 +311,14 @@ export function CameraRig() {
       follow = 10;
     }
 
-    if (s.screen !== 'play') {
+    if (s.screen === 'home' && s.hubTab === 'home') {
+      // The hub: you, centre stage, with a gentle drift so it feels alive.
+      const a = live.clock * 0.25;
+      tmpPos.set(HUB_CAM.x + Math.sin(a) * 0.25, HUB_CAM.y + Math.sin(a * 0.7) * 0.04, HUB_CAM.z);
+      tmpLook.copy(HUB_LOOK);
+      fov = 46;
+      follow = 3;
+    } else if (s.screen !== 'play') {
       // Menus: a slow orbit over the stadium.
       const a = live.clock * 0.06;
       tmpPos.set(Math.sin(a) * 26, 11 + Math.sin(a * 0.7) * 2, 30 + Math.cos(a) * 8);

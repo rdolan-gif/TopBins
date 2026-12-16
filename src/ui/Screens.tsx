@@ -4,13 +4,14 @@ import type { TeamKit } from '../game/look';
 import { CelebrationChoice, useProfile } from '../game/profile';
 import { useCareer } from '../game/career';
 import { useGame } from '../game/store';
-import { overall, STAT_KEYS, STAT_NAMES, STAT_SHORT, Stats } from '../sim/player';
-import { fate, LEAGUE_NAMES, nextFixture, nextTier, ordinal, position, Season, seasonOver, table, zone } from '../sim/season';
-import { clubDef } from '../sim/match';
+import { STAT_NAMES, Stats } from '../sim/player';
+import { fate, LEAGUE_NAMES, nextTier, ordinal, position, seasonOver, table } from '../sim/season';
 import { completed, MatchPlan, matchRating, Outcome, scoreAt } from '../sim/match';
 import { isMove, START_NAMES } from '../sim/passage';
 import { CELEBRATIONS } from '../scene/Celebration';
 import { Crest } from './Crest';
+import { LeagueTable } from './Career';
+import { Hub } from './Hub';
 
 // The match wrapper around the moments: home, pre-match, the ticker between your moments,
 // and full time with your rating.
@@ -60,148 +61,6 @@ export function Shirt({ kit, size = 54, number }: { kit: TeamKit; size?: number;
         </text>
       )}
     </svg>
-  );
-}
-
-/** Your four stats as little bars. */
-export function StatBars({ stats, compact = false }: { stats: Stats; compact?: boolean }) {
-  return (
-    <div className={`stat-bars ${compact ? 'compact' : ''}`}>
-      {STAT_KEYS.map((k) => (
-        <div key={k} className="stat">
-          <span className="stat-k">{compact ? STAT_SHORT[k] : STAT_NAMES[k]}</span>
-          <span className="stat-track">
-            <span className="stat-fill" style={{ width: `${stats[k]}%` }} />
-          </span>
-          <span className="stat-v">{Math.floor(stats[k])}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function Home() {
-  const club = useGame((s) => s.club);
-  const career = useCareer();
-  const st = useGame.getState();
-  const season = career.season;
-  const fx = nextFixture(season);
-  const played = season.round;
-  return (
-    <div className="screen home">
-      <div className="logo">
-        TOP
-        <br />
-        BINS
-      </div>
-      <div className="club-card">
-        <Crest club={club} size={44} />
-        <Shirt kit={club.kit} size={50} number={useProfile.getState().look.kit.number} />
-        <div>
-          <div className="club-name">{club.name}</div>
-          <div className="club-sub">
-            {LEAGUE_NAMES[season.tier - 1]} · {played ? ordinal(position(season)) : `Season ${season.year}`}
-          </div>
-          <div className="club-sub next">
-            {fx ? `Next: ${fx.home ? 'v' : '@'} ${fx.opp} · ${fx.round + 1}/${season.rounds.length}` : 'Season over'}
-          </div>
-        </div>
-      </div>
-      <div className="me-card" onClick={() => st.showScreen('table')}>
-        <div className="me-age">
-          <b>{career.age}</b>
-          <span>yrs</span>
-          <b className="ovr">{overall(career.stats)}</b>
-          <span>OVR</span>
-        </div>
-        <StatBars stats={career.stats} compact />
-      </div>
-      <div className="menu">
-        <button className="btn go big" onClick={() => (audio.unlock(), st.newMatch())}>
-          {fx ? 'Play match ▸' : 'Season review ▸'}
-        </button>
-        <div className="menu-row">
-          <button className="btn ghost" onClick={() => st.showScreen('table')}>
-            Table
-          </button>
-          <button className="btn ghost" onClick={() => (audio.unlock(), st.startPractice())}>
-            Practice
-          </button>
-        </div>
-        <a className="btn alt big" href="#locker">
-          Locker room
-        </a>
-      </div>
-    </div>
-  );
-}
-
-/** The league table: zones, your club highlighted. `around`: only the rows near you. */
-function LeagueTable({ season, highlight }: { season: Season; highlight?: string }) {
-  const rows = table(season);
-  return (
-    <table className="league">
-      <thead>
-        <tr>
-          <th>#</th>
-          <th className="name">Club</th>
-          <th>P</th>
-          <th>GD</th>
-          <th>Pts</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r, i) => {
-          const d = clubDef(r.name);
-          return (
-            <tr key={r.name} className={`${zone(season, i + 1)} ${r.club === 0 ? 'you' : ''} ${r.name === highlight ? 'opp' : ''}`}>
-              <td>{i + 1}</td>
-              <td className="name">
-                <Crest club={{ name: r.name, crest: d.crest, colours: [d.primary, d.secondary] }} size={16} />
-                <span>{r.name}</span>
-              </td>
-              <td>{r.p}</td>
-              <td>{r.gf - r.ga > 0 ? `+${r.gf - r.ga}` : r.gf - r.ga}</td>
-              <td className="pts">{r.pts}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  );
-}
-
-function TableScreen() {
-  const career = useCareer();
-  const st = useGame.getState();
-  const season = career.season;
-  const log = career.log;
-  const avg = log.length ? (log.reduce((a, m) => a + m.rating, 0) / log.length).toFixed(1) : '–';
-  return (
-    <div className="screen panel-screen">
-      <div className="panel">
-        <div className="eyebrow">
-          {LEAGUE_NAMES[season.tier - 1]} · Season {season.year} · Matchday {Math.min(season.round, season.rounds.length)}/{season.rounds.length}
-        </div>
-        <LeagueTable season={season} />
-        <div className="legend">
-          <span className="up">{season.tier < 5 ? 'Promotion' : 'Champions'}</span>
-          {season.tier > 1 && <span className="down">Relegation</span>}
-        </div>
-        <h3>
-          You · age {career.age} · overall {overall(career.stats)}
-        </h3>
-        <StatBars stats={career.stats} />
-        <div className="stat-line season-line">
-          {log.length} played · {log.reduce((a, m) => a + m.goals, 0)} goals · {log.reduce((a, m) => a + m.assists, 0)} assists · avg rating {avg}
-        </div>
-        <div className="row-actions">
-          <button className="btn ghost" onClick={() => st.goHome()}>
-            Back
-          </button>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -515,7 +374,7 @@ function Fulltime() {
         </ul>
         <Gains gains={match.gains} />
         <div className="row-actions">
-          <button className="btn ghost" onClick={() => st.showScreen('table')}>
+          <button className="btn ghost" onClick={() => st.openHub('season')}>
             Table
           </button>
           <button className="btn go" onClick={() => st.newMatch()}>
@@ -529,11 +388,10 @@ function Fulltime() {
 
 export function Screens() {
   const screen = useGame((s) => s.screen);
-  if (screen === 'home') return <Home />;
+  if (screen === 'home') return <Hub />;
   if (screen === 'prematch') return <Prematch />;
   if (screen === 'interlude') return <Interlude />;
   if (screen === 'fulltime') return <Fulltime />;
-  if (screen === 'table') return <TableScreen />;
   if (screen === 'seasonEnd') return <SeasonEnd />;
   return null;
 }

@@ -14,10 +14,10 @@ await page.evaluate(() => localStorage.clear());
 await page.reload();
 await page.waitForTimeout(2500);
 await page.screenshot({ path: `${out}/s-0-home.png` });
-await page.click('text=Table');
+await page.click('.tabbar >> text=Season');
 await page.waitForTimeout(500);
 await page.screenshot({ path: `${out}/s-1-table-start.png` });
-await page.click('text=Back');
+await page.click('.tabbar >> text=Home');
 // Play a match quickly: every attack scores (results injected), to see full time.
 await page.click('text=Play match');
 await page.waitForTimeout(500);
@@ -44,7 +44,8 @@ await page.evaluate(() => {
 await page.click('text=Table');
 await page.waitForTimeout(500);
 await page.screenshot({ path: `${out}/s-4-table-end.png` });
-await page.click('text=Back');
+await page.click('.tabbar >> text=Home');
+await page.waitForTimeout(500);
 await page.click('text=Season review');
 await page.waitForTimeout(800);
 await page.screenshot({ path: `${out}/s-5-season-end.png` });

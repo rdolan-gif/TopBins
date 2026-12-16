@@ -72,7 +72,7 @@ function blobTexture() {
 }
 const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 let blobMat: THREE.MeshBasicMaterial | null = null;
-function makeBlob(size: number) {
+export function makeBlob(size: number) {
   blobMat ??= new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false });
   const m = new THREE.Mesh(blobGeo, blobMat);
   m.scale.setScalar(size);
