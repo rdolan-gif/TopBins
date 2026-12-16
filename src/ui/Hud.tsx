@@ -563,9 +563,11 @@ function Summary() {
   if (inMatch)
     return (
       <div className="summary">
-        <button className="btn ghost" onClick={() => useGame.getState().startReplay()}>
-          ⟲ Replay
-        </button>
+        {useGame.getState().record && (
+          <button className="btn ghost" onClick={() => useGame.getState().startReplay()}>
+            ⟲ Replay
+          </button>
+        )}
         <button className="btn go" onClick={() => useGame.getState().continueMatch()}>
           Continue ▸
         </button>
@@ -586,6 +588,36 @@ function Summary() {
       </button>
     </div>
   );
+}
+
+/** Open play: what just happened (a reception, a skill, a tackle), floating up for a moment. */
+function PlayMsg() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    let shown = '';
+    const loop = () => {
+      const el = ref.current;
+      const m = live.playMsg;
+      if (el) {
+        const age = m ? live.clock - m.at : 99;
+        const on = !!m && age < 1.3 && !!live.play;
+        el.style.display = on ? 'block' : 'none';
+        if (on) {
+          if (shown !== `${m!.text}${m!.at}`) {
+            shown = `${m!.text}${m!.at}`;
+            el.textContent = m!.text;
+          }
+          el.style.opacity = String(Math.min(1, (1.3 - age) * 3));
+          el.style.transform = `translate(-50%, ${-age * 30}px) scale(${1 + Math.max(0, 0.15 - age) * 2})`;
+        }
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    loop();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  return <div ref={ref} className="play-msg" />;
 }
 
 function Flash() {
@@ -614,6 +646,7 @@ export function Hud() {
     <div className="hud">
       <GestureLayer />
       <PullLabel />
+      <PlayMsg />
       <Flash />
       <TopBar />
       <PressureBar />

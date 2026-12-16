@@ -39,6 +39,10 @@ export const live = {
   dribbleT: 0,
   // ...and the rest of the players glide from where they were to their spots for the next touch.
   glideFrom: null as Map<number, { x: number; z: number }> | null,
+  // Open play: the match engine for this chance (mutated in place every frame).
+  play: null as import('../sim/play').PlayState | null,
+  playEv: 0, // how many of its events the HUD has shown
+  playMsg: null as { text: string; at: number } | null,
 };
 
 export const RUNUP = 0.85;

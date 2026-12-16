@@ -6,6 +6,7 @@ import { DRIBBLE, live, RUNUP } from '../game/live';
 import { CELEBRATE_SECONDS, celebrationCamera, celebState } from './Celebration';
 import { ballAt } from '../game/playback';
 import { yawDir } from '../sim/shot';
+import { carrier, stepPlay } from '../sim/play';
 import { HUB_CAM, HUB_LOOK } from './HubPlayer';
 import { useGame } from '../game/store';
 
@@ -35,6 +36,21 @@ export function Director() {
     live.flash = Math.max(0, live.flash - dt * 3);
     const s = useGame.getState();
 
+    // Open play: the match engine runs until it's your decision (or the move ends).
+    const play = live.play;
+    if (play && s.phase === 'live') {
+      stepPlay(play, dt);
+      while (live.playEv < play.events.length) {
+        const e = play.events[live.playEv++];
+        if (e.text) live.playMsg = { text: e.text, at: live.clock };
+        if (e.type === 'receive') audio.thud(8);
+        if (e.type === 'tackle' || e.type === 'intercept' || e.type === 'claim') audio.groan(0.45);
+        if (e.type === 'skill') audio.roar(0.25);
+      }
+      if (play.mode === 'decide') s.decide();
+      else if (play.mode === 'over') s.endPlay();
+      return;
+    }
     // A carry after receiving a pass: control comes back when he's done.
     if (live.dribbleFrom && s.phase === 'aim') {
       live.dribbleT += dt;
@@ -332,6 +348,34 @@ export function CameraRig() {
       follow = 10;
     }
 
+    if (live.play && !s.record && (s.phase === 'live' || s.phase === 'aim') && s.screen === 'play') {
+      // Open play: one camera, high behind the play, looking up the pitch, following the ball.
+      const play = live.play;
+      const c = carrier(play);
+      const fx = c ? c.x : play.ball.p.x;
+      const fz = c ? c.z : play.ball.p.z;
+      const gx = -fx * 0.45;
+      const gz = -fz;
+      const gl = Math.hypot(gx, gz) || 1;
+      const dx = gx / gl;
+      const dz = gz / gl;
+      // Frame the ball and the runs ahead of it.
+      let ax = 0;
+      let az = 0;
+      let n = 0;
+      for (const p of play.players)
+        if (p.side === 'us' && p.id !== play.owner && p.z < fz + 4) {
+          ax += p.x;
+          az += p.z;
+          n++;
+        }
+      const lx = n ? fx * 0.55 + (ax / n) * 0.45 : fx + dx * 7;
+      const lz = n ? fz * 0.55 + (az / n) * 0.45 : fz + dz * 7;
+      tmpPos.set(fx - dx * 11, 15, fz - dz * 11);
+      tmpLook.set(lx, 0, lz);
+      fov = 55;
+      follow = 2.2;
+    }
     if (s.screen === 'home' && s.hubTab === 'home') {
       // The hub: you, centre stage, with a gentle drift so it feels alive.
       const a = live.clock * 0.25;

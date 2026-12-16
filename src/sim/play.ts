@@ -1,0 +1,516 @@
+// Open play as one continuous mini-match (DESIGN.md section 3, "Matchday"): a few of yours against
+// a few of theirs and the keeper, in real time. Teammates make runs into space, defenders press
+// and mark, the man on the ball dribbles. The game stops only when it's your decision: pull back,
+// tap, and the ball goes into the same world, where it can be taken in stride, cut out or run out
+// of play. It plays on until a shot (handed to the shot simulation) or the move breaks down.
+// Deterministic: same seed, same inputs, same match. No React, no Three.js.
+
+import { BallState, Knuckle, stepBall } from './ball';
+import { BALL_R, DT } from './constants';
+import { clamp, copy, norm, rng, v3, V3 } from './math';
+import { base, keeperFor, toDrag } from './moments';
+import { newWorld, PassageStart, pickCast, Player } from './passage';
+import { Launch, Mover, ShotSetup, SKILLS, yawDir } from './shot';
+
+export type PlayerState = 'idle' | 'run' | 'dribble' | 'kick' | 'tackle' | 'beaten';
+
+export interface PlayPlayer {
+  id: number;
+  side: 'us' | 'them' | 'gk';
+  squad: number; // ours: squad index (0 is you); -1 otherwise
+  look: number;
+  num: number;
+  you: boolean;
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  face: number; // heading (radians, atan2(dx, dz))
+  state: PlayerState;
+  stateT: number; // seconds in this state
+  tx: number; // where he's heading
+  tz: number;
+  retarget: number; // seconds until he picks a new run
+  speed: number; // how fast he wants to go
+}
+
+export type PlayMode = 'carry' | 'decide' | 'flight' | 'over';
+
+export interface PlayEvent {
+  t: number;
+  type: 'receive' | 'skill' | 'tackle' | 'intercept' | 'kick' | 'out' | 'claim';
+  id: number;
+  text: string;
+}
+
+export interface PlayState {
+  seed: number;
+  L: number; // difficulty 0..1
+  t: number;
+  r: () => number;
+  players: PlayPlayer[];
+  ball: BallState;
+  knuckle: Knuckle | null;
+  owner: number; // id on the ball, -1 when it's loose
+  intended: number; // who a pass in flight is going to (-1: nobody in particular)
+  hunter: number; // a defender going for it (-1)
+  lastKicker: number;
+  kickT: number;
+  lastPasser: number; // squad index of whoever made the last completed pass (-1)
+  passes: number; // completed passes in the move
+  yours: number; // ...made by you
+  mode: PlayMode;
+  carryT: number; // auto-dribble left before it's your decision
+  composure: number; // 0..100: your carrier's skill against a challenge
+  ended: { label: string; reason: 'turnover' | 'out' | 'claim' | 'timeout' } | null;
+  events: PlayEvent[];
+}
+
+export const PITCH = { halfW: 33.5, maxZ: 52 };
+const ATTACK_SPRINT = 6.6;
+const ATTACK_JOG = 3.6;
+const CARRY = 0.75; // seconds of dribbling after a reception before it's your call
+const MAX_T = 45; // the move breaks down if it goes on this long
+
+const dist = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax - bx, az - bz);
+export const byId = (st: PlayState, id: number) => st.players.find((p) => p.id === id)!;
+export const carrier = (st: PlayState) => (st.owner >= 0 ? byId(st, st.owner) : null);
+
+/** A move from scratch: the start's ball position, you and three teammates, three of theirs, their keeper. */
+export function newPlay(start: PassageStart, seed: number, squad: Player[], carrierSquad: number, L: number, composure = 50): PlayState {
+  const w = newWorld(start, seed, squad, carrierSquad, pickCast(seed, squad, carrierSquad, 3));
+  const r = rng(seed * 101 + 13);
+  const players: PlayPlayer[] = w.players.map((p) => ({
+    id: p.id,
+    side: p.side,
+    squad: p.squad,
+    look: p.look,
+    num: p.num,
+    you: p.side === 'us' && p.squad === 0,
+    x: p.x,
+    z: p.z,
+    vx: 0,
+    vz: 0,
+    face: Math.PI,
+    state: 'idle',
+    stateT: 0,
+    tx: p.x,
+    tz: p.z,
+    retarget: r() * 0.5,
+    speed: 0,
+  }));
+  // Same keeper look as the shot simulation's, so he's the same man when you shoot.
+  players.push({ id: 20, side: 'gk', squad: -1, look: 4242, num: 1, you: false, x: 0, z: 1, vx: 0, vz: 0, face: 0, state: 'idle', stateT: 0, tx: 0, tz: 1, retarget: 0, speed: 0 });
+  const c = players[0];
+  const st: PlayState = {
+    seed,
+    L,
+    t: 0,
+    r,
+    players,
+    ball: { p: v3(c.x, BALL_R, c.z - 0.5), v: v3(), w: v3() },
+    knuckle: null,
+    owner: c.id,
+    intended: -1,
+    hunter: -1,
+    lastKicker: -1,
+    kickT: -1,
+    lastPasser: -1,
+    passes: 0,
+    yours: 0,
+    mode: 'decide',
+    carryT: 0,
+    composure,
+    ended: null,
+    events: [],
+  };
+  // Everyone faces the play.
+  for (const p of players) p.face = Math.atan2(c.x - p.x, c.z - 0.5 - p.z);
+  return st;
+}
+
+// ---------------------------------------------------------------------------
+// Thinking
+
+/** Where an attacker should run: space, an open lane from the ball, forward, not on top of a teammate. */
+function pickRun(st: PlayState, p: PlayPlayer) {
+  const them = st.players.filter((q) => q.side !== 'us');
+  const mates = st.players.filter((q) => q.side === 'us' && q.id !== p.id);
+  const bx = st.ball.p.x;
+  const bz = st.ball.p.z;
+  let best = { x: p.x, z: p.z, s: -Infinity };
+  for (let i = 0; i < 12; i++) {
+    const x = clamp(p.x + (st.r() * 2 - 1) * 9, -29, 29);
+    const z = clamp(p.z - 2 - st.r() * 9, 7, 46);
+    const space = Math.min(8, ...them.map((q) => dist(x, z, q.x, q.z)));
+    const spread = Math.min(8, ...mates.map((q) => dist(x, z, q.tx, q.tz)));
+    // How close any defender is to the straight line from the ball.
+    let lane = 5;
+    for (const q of them) {
+      const dx = x - bx;
+      const dz = z - bz;
+      const l2 = dx * dx + dz * dz || 1;
+      const u = clamp(((q.x - bx) * dx + (q.z - bz) * dz) / l2, 0, 1);
+      lane = Math.min(lane, dist(q.x, q.z, bx + dx * u, bz + dz * u));
+    }
+    const fromBall = dist(x, z, bx, bz);
+    const s = space + lane * 0.8 + spread * 0.5 + (p.z - z) * 0.25 - Math.abs(fromBall - 13) * 0.12 - (z < 10 ? 3 : 0);
+    if (s > best.s) best = { x, z, s };
+  }
+  p.tx = best.x;
+  p.tz = best.z;
+  p.speed = dist(p.x, p.z, best.x, best.z) > 4 ? ATTACK_SPRINT : ATTACK_JOG;
+  p.retarget = 1.1 + st.r() * 0.9;
+}
+
+/** The ball's path over the next few seconds (sampled), for receivers and interceptors. */
+function predictPath(st: PlayState, secs = 3) {
+  const b: BallState = { p: copy(st.ball.p), v: copy(st.ball.v), w: copy(st.ball.w) };
+  const out: { t: number; x: number; y: number; z: number; v: number }[] = [];
+  let t = 0;
+  let n = 0;
+  while (t < secs) {
+    stepBall(b, st.t + t, st.knuckle);
+    t += DT;
+    if (++n % 24 === 0) out.push({ t, x: b.p.x, y: b.p.y, z: b.p.z, v: Math.hypot(b.v.x, b.v.y, b.v.z) });
+  }
+  return out;
+}
+
+/** The earliest point on the path he can get to while it's playable. */
+function earliestMeet(p: PlayPlayer, path: ReturnType<typeof predictPath>, speed: number, maxV: number) {
+  for (const s of path) {
+    if (s.y > 1.3 || s.v > maxV) continue;
+    if (dist(p.x, p.z, s.x, s.z) / speed <= s.t + 0.15) return s;
+  }
+  return null;
+}
+
+function think(st: PlayState, dt: number) {
+  const ball = st.ball.p;
+  const c = carrier(st);
+  const us = st.players.filter((p) => p.side === 'us');
+  const them = st.players.filter((p) => p.side === 'them');
+  const gk = st.players.find((p) => p.side === 'gk')!;
+  const pace = 0.9 + 0.2 * st.L;
+
+  // Ours off the ball: runs into space (the intended receiver goes to meet the ball).
+  for (const p of us) {
+    if (p.id === st.owner || p.state === 'kick') continue;
+    if (p.id === st.intended) continue;
+    p.retarget -= dt;
+    if (p.retarget <= 0 || dist(p.x, p.z, p.tx, p.tz) < 0.8) pickRun(st, p);
+  }
+
+  // Theirs: the nearest presses the ball, the rest mark goal-side.
+  const target = c ?? { x: ball.x, z: ball.z };
+  let presser: PlayPlayer | null = null;
+  for (const q of them) if (q.state !== 'beaten' && (!presser || dist(q.x, q.z, target.x, target.z) < dist(presser.x, presser.z, target.x, target.z))) presser = q;
+  const marked = new Set<number>();
+  for (const q of them) {
+    if (q.state === 'beaten' || q.id === st.hunter) continue;
+    if (q === presser && st.mode !== 'flight') {
+      // Close him down, then jockey at arm's length.
+      const d = dist(q.x, q.z, target.x, target.z);
+      const k = d > 1.1 ? (d - 1.0) / d : 0;
+      q.tx = q.x + (target.x - q.x) * k;
+      q.tz = q.z + (target.z - q.z) * k;
+      q.speed = 5.4 * pace;
+      continue;
+    }
+    let man: PlayPlayer | null = null;
+    for (const p of us) {
+      if (p.id === st.owner || marked.has(p.id)) continue;
+      if (!man || dist(q.x, q.z, p.x, p.z) < dist(q.x, q.z, man.x, man.z)) man = p;
+    }
+    if (!man) continue;
+    marked.add(man.id);
+    const g = norm(v3(-man.x, 0, -man.z));
+    const gap = 1.6 - 0.6 * st.L;
+    q.tx = man.x + g.x * gap;
+    q.tz = man.z + g.z * gap;
+    q.speed = 6 * pace;
+  }
+
+  // Keeper: on the line between ball and goal; comes for a loose ball in his box.
+  const toBall = Math.hypot(ball.x, ball.z);
+  gk.tx = clamp(ball.x * 0.1, -2.4, 2.4);
+  gk.tz = clamp(0.8 + toBall * 0.06, 0.8, 3);
+  gk.speed = 4.5;
+  if (st.owner < 0 && ball.z < 16 && Math.abs(ball.x) < 18 && ball.y < 1.5) {
+    gk.tx = ball.x;
+    gk.tz = ball.z;
+    gk.speed = 6.5;
+  }
+
+  // The man on the ball dribbles: forward, drifting away from whoever's closing him.
+  if (c && st.mode === 'carry') {
+    const press = presser ? dist(presser.x, presser.z, c.x, c.z) : 99;
+    let dx = -c.x * 0.15;
+    if (presser && press < 6) dx += Math.sign(c.x - presser.x || 1) * 0.6;
+    c.tx = clamp(c.x + dx * 4, -29, 29);
+    c.tz = clamp(c.z - 4, 7, 50);
+    c.speed = 5;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Moving
+
+function move(st: PlayState, p: PlayPlayer, dt: number) {
+  p.stateT += dt;
+  if (p.state === 'beaten') {
+    // Sold a dummy: stumbles on for a second.
+    p.vx *= 0.92;
+    p.vz *= 0.92;
+    if (p.stateT > 1.1) {
+      p.state = 'idle';
+      p.stateT = 0;
+    }
+  } else if (p.state === 'tackle') {
+    p.vx *= 0.9;
+    p.vz *= 0.9;
+  } else if (p.state === 'kick') {
+    p.vx *= 0.85;
+    p.vz *= 0.85;
+    if (p.stateT > 0.45) {
+      p.state = 'idle';
+      p.stateT = 0;
+    }
+  } else {
+    const dx = p.tx - p.x;
+    const dz = p.tz - p.z;
+    const d = Math.hypot(dx, dz);
+    const want = d < 0.3 ? 0 : Math.min(p.speed, d * 2.2);
+    const wx = d > 1e-6 ? (dx / d) * want : 0;
+    const wz = d > 1e-6 ? (dz / d) * want : 0;
+    const acc = 16 * dt;
+    p.vx += clamp(wx - p.vx, -acc, acc);
+    p.vz += clamp(wz - p.vz, -acc, acc);
+    const sp = Math.hypot(p.vx, p.vz);
+    if (p.id !== st.owner) p.state = sp > 0.6 ? 'run' : 'idle';
+  }
+  p.x = clamp(p.x + p.vx * dt, -PITCH.halfW, PITCH.halfW);
+  p.z = clamp(p.z + p.vz * dt, 0.3, PITCH.maxZ);
+  const sp = Math.hypot(p.vx, p.vz);
+  if (sp > 0.4) p.face = Math.atan2(p.vx, p.vz);
+  else if (p.state !== 'kick') p.face = Math.atan2(st.ball.p.x - p.x, st.ball.p.z - p.z);
+}
+
+function end(st: PlayState, label: string, reason: NonNullable<PlayState['ended']>['reason'], type: PlayEvent['type'], id: number) {
+  st.ended = { label, reason };
+  st.mode = 'over';
+  st.events.push({ t: st.t, type, id, text: label });
+}
+
+/** A pass found its man. */
+function receive(st: PlayState, p: PlayPlayer) {
+  const sp = Math.hypot(st.ball.v.x, st.ball.v.z);
+  const text = sp < 9 ? 'SLICK!' : sp < 13 ? 'GOOD!' : 'NICE!';
+  const passer = byId(st, st.lastKicker);
+  st.passes++;
+  if (passer.squad === 0) st.yours++;
+  st.lastPasser = passer.squad;
+  st.owner = p.id;
+  st.intended = -1;
+  st.hunter = -1;
+  st.mode = 'carry';
+  st.carryT = CARRY;
+  st.knuckle = null;
+  p.state = 'dribble';
+  p.stateT = 0;
+  st.events.push({ t: st.t, type: 'receive', id: p.id, text });
+}
+
+/** One tick of the match. Does nothing while it's waiting for your decision. */
+export function stepPlay(st: PlayState, dt: number) {
+  if (st.mode === 'decide' || st.mode === 'over') return;
+  dt = Math.min(dt, 1 / 30);
+  st.t += dt;
+  think(st, dt);
+  for (const p of st.players) move(st, p, dt);
+
+  const c = carrier(st);
+  if (c) {
+    // At his feet, a stride ahead.
+    const f = { x: Math.sin(c.face), z: Math.cos(c.face) };
+    st.ball.p = v3(c.x + f.x * 0.55, BALL_R, c.z + f.z * 0.55);
+    st.ball.v = v3(c.vx, 0, c.vz);
+    st.ball.w = v3();
+    if (c.side === 'us') {
+      c.state = 'dribble';
+      // Someone gets to him while he's carrying it: beat him with a skill, or lose it.
+      for (const q of st.players) {
+        if (q.side !== 'them' || q.state === 'beaten' || dist(q.x, q.z, c.x, c.z) > 0.9) continue;
+        const keep = 0.45 + 0.35 * (st.composure / 100) - 0.2 * st.L;
+        if (st.r() < keep) {
+          q.state = 'beaten';
+          q.stateT = 0;
+          q.vx = -q.vx * 0.3;
+          q.vz = -q.vz * 0.3;
+          st.events.push({ t: st.t, type: 'skill', id: c.id, text: SKILLS[Math.floor(st.r() * SKILLS.length)] });
+        } else {
+          q.state = 'tackle';
+          q.stateT = 0;
+          end(st, 'TACKLED', 'turnover', 'tackle', q.id);
+          return;
+        }
+      }
+      st.carryT -= dt;
+      if (st.carryT <= 0) {
+        st.mode = 'decide';
+        c.vx *= 0.3;
+        c.vz *= 0.3;
+      }
+    }
+    return;
+  }
+
+  // The ball's loose: fly it, see who gets it.
+  let t = 0;
+  while (t < dt) {
+    stepBall(st.ball, st.t + t, st.knuckle);
+    t += DT;
+  }
+  const b = st.ball.p;
+  if (Math.abs(b.x) > PITCH.halfW + 0.5 || b.z > PITCH.maxZ || b.z < 0) {
+    end(st, b.z < 0 ? 'OVER THE LINE' : 'OUT OF PLAY', 'out', 'out', -1);
+    return;
+  }
+  const v = Math.hypot(st.ball.v.x, st.ball.v.y, st.ball.v.z);
+  const fresh = st.t - st.kickT < 0.25;
+  for (const p of st.players) {
+    if (p.id === st.lastKicker && fresh) continue;
+    const d = dist(p.x, p.z, b.x, b.z);
+    if (p.side === 'us' && d < 0.95 && b.y < 1.15 && v < 17) {
+      receive(st, p);
+      return;
+    }
+    if (p.side === 'them' && p.state !== 'beaten' && d < 0.8 && b.y < 1.4 && v < 24) {
+      p.state = 'tackle';
+      end(st, 'INTERCEPTED', 'turnover', 'intercept', p.id);
+      return;
+    }
+    if (p.side === 'gk' && d < 1.3 && b.y < 2.4) {
+      end(st, 'KEEPER CLAIMS IT', 'claim', 'claim', p.id);
+      return;
+    }
+  }
+  // A dead ball: whoever's nearest goes for it.
+  if (v < 0.6) {
+    let best: PlayPlayer | null = null;
+    for (const p of st.players) if (p.side !== 'gk' && (!best || dist(p.x, p.z, b.x, b.z) < dist(best.x, best.z, b.x, b.z))) best = p;
+    if (best) {
+      best.tx = b.x;
+      best.tz = b.z;
+      best.speed = 6;
+      if (best.side === 'us') st.intended = best.id;
+      else st.hunter = best.id;
+    }
+  }
+  if (st.t > MAX_T) end(st, 'MOVE BROKE DOWN', 'timeout', 'out', -1);
+}
+
+/** Your pass: the ball leaves his foot into the match. Receivers and interceptors read it. */
+export function kickPlay(st: PlayState, L: Launch) {
+  const c = carrier(st);
+  if (!c) return;
+  st.ball = { p: copy(L.ball.p), v: copy(L.ball.v), w: copy(L.ball.w) };
+  st.knuckle = L.knuckle;
+  st.owner = -1;
+  st.lastKicker = c.id;
+  st.kickT = st.t;
+  st.mode = 'flight';
+  c.state = 'kick';
+  c.stateT = 0;
+  st.events.push({ t: st.t, type: 'kick', id: c.id, text: '' });
+  // Who can get there first: the nearest teammate who can meet it, and a defender who fancies it.
+  const path = predictPath(st);
+  let best: { p: PlayPlayer; t: number; x: number; z: number } | null = null;
+  for (const p of st.players) {
+    if (p.side !== 'us' || p.id === c.id) continue;
+    const m = earliestMeet(p, path, ATTACK_SPRINT + 0.6, 17);
+    if (m && (!best || m.t < best.t)) best = { p, t: m.t, x: m.x, z: m.z };
+  }
+  st.intended = -1;
+  if (best) {
+    st.intended = best.p.id;
+    best.p.tx = best.x;
+    best.p.tz = best.z;
+    best.p.speed = ATTACK_SPRINT + 0.6;
+  }
+  let hunter: { p: PlayPlayer; t: number; x: number; z: number } | null = null;
+  for (const p of st.players) {
+    if (p.side !== 'them' || p.state === 'beaten') continue;
+    const m = earliestMeet(p, path, 6.2 * (0.9 + 0.2 * st.L), 24);
+    if (m && (!hunter || m.t < hunter.t)) hunter = { p, t: m.t, x: m.x, z: m.z };
+  }
+  st.hunter = -1;
+  if (hunter && (!best || hunter.t < best.t + 0.1)) {
+    st.hunter = hunter.p.id;
+    hunter.p.tx = hunter.x;
+    hunter.p.tz = hunter.z;
+    hunter.p.speed = 6.4;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Handing over to the kick: the setups the controls work from.
+
+/** Where the man on the ball is and where his teammates are going, as a pass setup (for the aim,
+ * the arrow and the sweet spot). */
+export function passSetup(st: PlayState): ShotSetup {
+  const c = carrier(st)!;
+  const ball = copy(st.ball.p);
+  const toGoal = norm(v3(-ball.x * 0.5, 0, -ball.z));
+  const s = base('pass', st.seed + Math.round(st.t * 60), st.L, ball, toGoal);
+  s.title = 'PASS';
+  s.receive = 'control';
+  s.movers = st.players
+    .filter((p) => p.side !== 'gk' && p.id !== c.id)
+    .map((p) => moverFrom(p, p.side === 'us' ? 'mate' : 'def', v3(p.tx, 0, p.tz)));
+  s.speed = [7, 34];
+  s.keeper = keeperFor(st.L, byId(st, 20).x);
+  s.window = null;
+  s.view = { from: ball, dir: toGoal };
+  return toDrag(s);
+}
+
+/** The same moment as a shot: defenders throw themselves in the way, teammates follow it in, the
+ * keeper's where he is. The shot simulation (keeper, posts, net) takes it from here. */
+export function shotSetup(st: PlayState): ShotSetup {
+  const c = carrier(st)!;
+  const ball = copy(st.ball.p);
+  const toGoal = norm(v3(-ball.x, 0, -ball.z));
+  const gk = byId(st, 20);
+  const near = Math.hypot(ball.x, ball.z) < 19 && Math.abs(ball.x) < 12;
+  const s = base(near ? 'oneOnOne' : 'edge', st.seed + Math.round(st.t * 60), st.L, ball, toGoal);
+  s.title = 'SHOT';
+  s.keeper = keeperFor(st.L, gk.x, { z: Math.max(0.6, gk.z) });
+  s.movers = st.players
+    .filter((p) => p.side !== 'gk' && p.id !== c.id)
+    .map((p) => {
+      if (p.side === 'us') return moverFrom(p, 'mate', v3(p.x * 0.85, 0, Math.max(6, p.z - 3)));
+      // Into the line of the shot.
+      const k = clamp(1 - Math.hypot(p.x, p.z) / Math.max(1, Math.hypot(ball.x, ball.z)), 0.15, 0.8);
+      return { ...moverFrom(p, 'def', v3(ball.x * (1 - k), 0, ball.z * (1 - k)), 5.5), block: true };
+    });
+  s.speed = [16, 34];
+  s.window = null;
+  s.view = { from: ball, dir: toGoal };
+  return toDrag(s);
+}
+
+function moverFrom(p: PlayPlayer, role: Mover['role'], to: V3, speed = 5): Mover {
+  return { role, from: v3(p.x, 0, p.z), to, speed, delay: 0, pre: false, block: false, contest: false, id: p.id, look: p.look, num: p.num, you: p.you };
+}
+
+/** Is this pull-back a shot? It's heading for the goal mouth, from within range. */
+export function aimsAtGoal(st: PlayState, setup: ShotSetup, yaw: number) {
+  const d = yawDir(setup.toGoal, yaw);
+  const b = st.ball.p;
+  if (d.z > -0.2 || b.z > 38) return false;
+  const tz = -b.z / d.z;
+  const x = b.x + d.x * tz;
+  return Math.abs(x) < 6;
+}

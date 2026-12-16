@@ -31,6 +31,44 @@ while (true) {
   for (let step = 0; step < 6; step++) {
     await page.waitForFunction(() => !window.__topbins.live.dribbleFrom, null, { timeout: 5000 });
     const ctrl = await page.evaluate(() => window.__topbins.useGame.getState().setup.controls);
+    const engine = await page.evaluate(() => !!window.__topbins.live.play);
+    if (engine) {
+      // Open play in the match engine: shoot in range, otherwise find the teammate with most room.
+      await page.evaluate(() => {
+        const { useGame, live } = window.__topbins;
+        const s = useGame.getState();
+        const st = s.setup;
+        const play = live.play;
+        const yawTo = (x, z) => {
+          const dd = { x: x - st.ball.x, z: z - st.ball.z };
+          return Math.atan2(st.toGoal.x * dd.z - st.toGoal.z * dd.x, st.toGoal.x * dd.x + st.toGoal.z * dd.z);
+        };
+        const b = st.ball;
+        if (Math.hypot(b.x, b.z) < 24) s.releaseAim(yawTo(b.x > 0 ? -2.3 : 2.3, 0), 0.78);
+        else {
+          const them = play.players.filter((p) => p.side !== 'us');
+          const mates = play.players.filter((p) => p.side === 'us' && p.id !== play.owner);
+          const room = (p) => Math.min(...them.map((q) => Math.hypot(q.x - p.x, q.z - p.z))) - p.z * 0.15;
+          const m = mates.reduce((a, p) => (room(p) > room(a) ? p : a));
+          const d = Math.hypot(m.x - b.x, m.z - b.z);
+          s.releaseAim(yawTo(m.x, m.z), Math.min(1, Math.max(0, (8 + d * 0.38 - st.speed[0]) / (st.speed[1] - st.speed[0]))));
+        }
+        useGame.getState().strike(useGame.getState().sweet);
+      });
+      const v = await (
+        await page.waitForFunction(
+          () => {
+            const s = window.__topbins.useGame.getState();
+            if (s.phase === 'celebrate' || s.phase === 'summary' || s.phase === 'replay') return 'end';
+            return s.phase === 'aim' ? 'step' : false;
+          },
+          null,
+          { timeout: 40000, polling: 100 },
+        )
+      ).jsonValue();
+      if (v === 'end') break;
+      continue;
+    }
     if (ctrl === 'drag') {
       // Search pull-backs (yaw, power) with a sweet-spot tap for one that does what we want.
       await page.evaluate((score) => {

@@ -6,15 +6,18 @@ import { MAX_TIER } from '../sim/clubs';
 import { nextFixture } from '../sim/season';
 import { useCareer } from './career';
 import type { Offer } from '../sim/contracts';
-import { carrierOf, firstStep, isMove, makeSquad, moveCarrier, moveTitle, newWorld, passesFor, PassageWorld, pickCast, Player, updateWorld, worldShot, worldStep } from '../sim/passage';
+import { aimsAtGoal, carrier, kickPlay, newPlay, passSetup, shotSetup } from '../sim/play';
+import { audio } from './audio';
+import { carrierOf, firstStep, isMove, makeSquad, moveCarrier, moveTitle, passesFor, PassageWorld, Player, updateWorld, worldShot, worldStep } from '../sim/passage';
 import { useProfile } from './profile';
 import { generateMoment, randomMomentType } from '../sim/moments';
-import { MomentType, ShotInput, ShotRecord, ShotSetup, simulateShot, solveAim, sweetSpot, Tier } from '../sim/shot';
+import { MomentType, ShotInput, ShotRecord, ShotSetup, simulateShot, solveAim, strikeLaunch, sweetSpot, Tier, yawDir } from '../sim/shot';
 import { live } from './live';
 import { TEAM_KITS, TeamKit } from './look';
 
-/** 'contact': drag controls, after you pull back: the close-up of the ball, waiting for your tap. */
-export type Phase = 'aim' | 'power' | 'contact' | 'runup' | 'cross' | 'flight' | 'result' | 'celebrate' | 'replay' | 'summary';
+/** 'contact': drag controls, after you pull back: the close-up of the ball, waiting for your tap.
+ * 'live': open play running in the match engine (live.play) until your next decision. */
+export type Phase = 'aim' | 'power' | 'contact' | 'live' | 'runup' | 'cross' | 'flight' | 'result' | 'celebrate' | 'replay' | 'summary';
 export type Screen = 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime' | 'seasonEnd';
 export type HubTab = 'home' | 'season' | 'train';
 
@@ -42,7 +45,7 @@ export interface Cast {
 /** A passage of play in progress. */
 export interface Passage {
   squad: Player[];
-  world: PassageWorld; // everyone on the pitch for this move, where they are now
+  world: PassageWorld | null; // older stitched passages: everyone on the pitch for this move
   passes: number; // passes planned before the chance
   done: number; // passes completed so far
   yours: number; // ...of which you made
@@ -50,8 +53,8 @@ export interface Passage {
 }
 
 const castOf = (p: Passage): Cast => ({
-  hero: p.squad[carrierOf(p.world).squad],
-  mates: p.world.players.filter((q) => q.side === 'us' && q.id !== p.world.carrier).map((q) => p.squad[q.squad]),
+  hero: p.squad[carrierOf(p.world!).squad],
+  mates: p.world!.players.filter((q) => q.side === 'us' && q.id !== p.world!.carrier).map((q) => p.squad[q.squad]),
 });
 const contactFor = (type: MomentType) => (type === 'corner' ? { x: 0.5, y: -0.1 } : type === 'header' || type === 'pass' ? { x: 0, y: 0 } : { x: 0.45, y: 0 });
 
@@ -103,6 +106,10 @@ interface GameState {
   /** Drag controls: tap the ball (contact point on the unit disc, as the kicker sees it). */
   strike: (contact: { x: number; y: number }) => void;
   backToAim: () => void;
+  /** Open play: the engine's stopped for your decision. */
+  decide: () => void;
+  /** Open play: the move broke down without a shot. */
+  endPlay: () => void;
   tapTiming: () => void;
   closeDown: () => void;
   beginFlight: () => void;
@@ -283,8 +290,18 @@ export const useGame = create<GameState>((set, get) => {
       set({ phase: 'runup', record, yaw, elev, contact, perfect: record.launch.perfect });
     },
     releaseAim: (yaw, power) => {
-      const s = get();
+      let s = get();
       if (s.phase !== 'aim' || s.setup.controls !== 'drag') return;
+      // Open play: pulled back at the goal? Then it's a shot, from the same spot with the same players.
+      const play = live.play;
+      if (play && aimsAtGoal(play, s.setup, yaw)) {
+        const dir = yawDir(s.setup.toGoal, yaw);
+        const shot = withStats(shotSetup(play), !s.cast || s.cast.hero.you);
+        const g = shot.toGoal;
+        yaw = Math.atan2(g.x * dir.z - g.z * dir.x, g.x * dir.x + g.z * dir.z);
+        set({ setup: shot, passage: s.passage ? { ...s.passage, yours: play.yours, lastPasser: play.lastPasser < 0 ? null : play.lastPasser } : null });
+        s = get();
+      }
       const pass = !!s.setup.receive || s.setup.type === 'pass' || s.setup.type === 'corner';
       const you = !s.cast || s.cast.hero.you;
       const stats = you ? useCareer.getState().stats : { shooting: 55, passing: 55, power: 55, composure: 55 };
@@ -296,12 +313,69 @@ export const useGame = create<GameState>((set, get) => {
         sweetR: sweetRadius(pass, stats, s.setup.difficulty),
       });
     },
+    decide: () => {
+      const s = get();
+      const play = live.play;
+      if (!play || !s.passage) return;
+      const c = carrier(play);
+      if (!c) return;
+      const hero = s.passage.squad[c.squad];
+      const setup = withStats({ ...passSetup(play), title: play.passes ? 'PASS' : s.setup.title }, hero.you);
+      set({
+        cast: { hero, mates: [] },
+        setup,
+        phase: 'aim',
+        yaw: 0,
+        contact: { x: 0, y: 0 },
+        contactSet: false,
+        record: null,
+        banner: null,
+        perfect: null,
+        kickNo: s.kickNo + 1,
+      });
+    },
+    endPlay: () => {
+      const s = get();
+      const play = live.play;
+      if (!play?.ended || !s.match) return;
+      const m = s.match.plan.moments[s.match.idx];
+      const hero = s.cast?.hero;
+      const outcome: Outcome = {
+        minute: m.minute,
+        type: 'pass',
+        tier: 'miss',
+        label: play.ended.label,
+        team: false,
+        goal: false,
+        assist: false,
+        mate: !hero || hero.you ? null : hero.name,
+        passes: play.yours,
+      };
+      const note = play.ended.reason === 'turnover' ? 'They won it back' : play.ended.reason === 'claim' ? 'Too close to the keeper' : play.ended.reason === 'out' ? 'Out of play' : 'It came to nothing';
+      set({
+        match: { ...s.match, outcomes: [...s.match.outcomes, outcome] },
+        phase: 'summary',
+        record: null,
+        banner: { label: play.ended.label, tier: 'miss', points: 0, lines: [note] },
+        shots: s.shots + 1,
+        streak: 0,
+      });
+    },
     backToAim: () => {
       if (get().phase === 'contact') set({ phase: 'aim' });
     },
     strike: (contact) => {
       const s = get();
       if (s.phase !== 'contact') return;
+      const play = live.play;
+      if (play && s.setup.receive === 'control') {
+        // A pass in open play: off his foot and into the match.
+        const L = strikeLaunch(s.setup, { yaw: s.yaw, elev: 0, contact, power: s.power, sweet: s.sweet, sweetR: s.sweetR });
+        kickPlay(play, L);
+        audio.kick(L.speed);
+        set({ phase: 'live', contact, contactSet: true, perfect: L.perfect, record: null, banner: null });
+        return;
+      }
       const record = simulateShot(s.setup, { yaw: s.yaw, elev: 0, contact, power: s.power, sweet: s.sweet, sweetR: s.sweetR, elapsed: 0 });
       resetLive();
       set({ phase: 'runup', record, contact, contactSet: true, perfect: record.launch.perfect });
@@ -412,6 +486,7 @@ export const useGame = create<GameState>((set, get) => {
       set({ ...fresh, yaw: s.yaw, elev: s.elev, contact: s.contact, contactSet: true, kickNo: s.kickNo + 1 });
     },
     setPractice: (mode, league) => {
+      live.play = null;
       saveVal('topbins.mode', mode);
       saveVal('topbins.league', league);
       const s = get();
@@ -421,11 +496,13 @@ export const useGame = create<GameState>((set, get) => {
     },
     openPractice: (open) => set({ practiceOpen: open }),
     goHome: () => {
+      live.play = null;
       resetLive();
       set({ screen: 'home', match: null, practiceOpen: false, cast: null, passage: null });
     },
     startPractice: () => {
       const s = get();
+      live.play = null;
       resetLive();
       live.netHits.length = 0;
       set({ screen: 'play', match: null, cast: null, passage: null, kits: PRACTICE_KITS, ...freshKick(newSeed(), s.streak, s.mode, s.league), kickNo: s.kickNo + 1 });
@@ -473,18 +550,19 @@ export const useGame = create<GameState>((set, get) => {
       if (isMove(m.start)) {
         const squad = makeSquad(m.seed, you);
         const c = (m.seed >>> 3) % 5; // 0: you start on the ball
-        // One set of players for the whole move: you, three teammates, three of theirs.
-        const world = newWorld(m.start, m.seed, squad, c, pickCast(m.seed, squad, c, 3));
-        passage = { squad, world, passes, done: 0, yours: 0, lastPasser: null };
-        cast = castOf(passage);
+        // One continuous mini-match: you, three teammates, three of theirs and the keeper.
+        const stats = useCareer.getState().stats;
+        const play = newPlay(m.start, m.seed, squad, c, L, c === 0 ? stats.composure : 55);
+        passage = { squad, world: null, passes, done: 0, yours: 0, lastPasser: null };
+        cast = { hero: squad[c], mates: [] };
+        resetLive();
+        live.play = play;
       } else {
         cast = { hero: m.mate ? { ...m.mate, you: false } : { name: 'You', number: you, seed: 0, you: true }, mates: [] };
+        resetLive();
+        live.play = null;
       }
-      const setup = withStats(
-        passage ? worldStep(passage.world, m.seed, L, passes === 1, moveTitle(m.start)) : firstStep(m.start, m.seed, L, passes),
-        cast.hero.you,
-      );
-      resetLive();
+      const setup = withStats(live.play ? { ...passSetup(live.play), title: moveTitle(m.start) } : firstStep(m.start, m.seed, L, passes), cast.hero.you);
       live.netHits.length = 0;
       set({
         screen: 'play',
@@ -515,6 +593,7 @@ export const useGame = create<GameState>((set, get) => {
       const seed = s.seed * 7 + 13 * done;
       const L = s.match.plan.level;
       const at = { x: r.received.x, z: r.received.z };
+      if (!p.world) return;
       let world = updateWorld(p.world, s.setup, s.record!, receiverId, at);
       // He takes it in his stride and carries it a few metres towards goal (less with someone close).
       const toward = { x: -at.x * 0.35, z: -at.z };
@@ -528,7 +607,7 @@ export const useGame = create<GameState>((set, get) => {
       const mine = carrierOf(world).squad === 0;
       const setup =
         done >= p.passes ? withStats(worldShot(world, seed, L), mine) : withStats(worldStep(world, seed, L, p.passes - done === 1, 'PASS!'), mine);
-      const passer = carrierOf(p.world).squad;
+      const passer = carrierOf(p.world!).squad;
       const passage: Passage = { ...p, world, done, yours: p.yours + (passer === 0 ? 1 : 0), lastPasser: passer };
       resetLive();
       live.netHits.length = 0;
@@ -553,6 +632,7 @@ export const useGame = create<GameState>((set, get) => {
     },
     continueMatch: () => {
       const s = get();
+      live.play = null;
       if (!s.match) return;
       resetLive();
       const idx = s.match.idx + 1;

@@ -15,6 +15,9 @@ import { ballTexture } from './textures';
 // ---------------------------------------------------------------------------
 // Shared helpers
 
+/** Open play is being drawn by PlayView (the match engine), not the shot-record actors. */
+export const engineView = () => !!live.play && !useGame.getState().record && useGame.getState().screen === 'play';
+
 /** Your look, in your club's colours (keeping your own shirt number). */
 export const inKit = (look: Look, kit: TeamKit): Look => ({ ...look, kit: { ...kit, number: look.kit.number } });
 
@@ -102,6 +105,8 @@ export function Ball() {
   useFrame(() => {
     const m = ref.current;
     if (!m) return;
+    m.visible = !engineView();
+    blob.visible = m.visible;
     const s = useGame.getState();
     const t = shotTime();
     if (t === null || !s.record) {
@@ -317,7 +322,7 @@ export function Taker() {
     star.rotation.y += dt * 2.5;
     // Headers/volleys: you're one of the movers, not standing over a dead ball.
     // Hidden for the close-up of the ball (the camera is where he's standing).
-    const show = s.setup.controls !== 'timing' && s.phase !== 'celebrate' && s.phase !== 'contact';
+    const show = s.setup.controls !== 'timing' && s.phase !== 'celebrate' && s.phase !== 'contact' && !engineView();
     rig.root.visible = show;
     blob.visible = show;
     if (!show) return;
@@ -443,6 +448,10 @@ export function Keeper() {
   const ballOut = useMemo(() => [0, 0, 0], []);
 
   useFrame(() => {
+    const hide = engineView();
+    rig.root.visible = !hide;
+    blob.visible = !hide;
+    if (hide) return;
     const s = useGame.getState();
     const t = shotTime();
     const ks = s.setup.keeper;
@@ -708,6 +717,14 @@ export function Movers() {
   const frame = useMemo(() => new Array(MOVER_STRIDE).fill(0), []);
 
   useFrame(() => {
+    if (engineView()) {
+      rigs.forEach((r, i) => {
+        r.root.visible = false;
+        blobs[i].visible = false;
+      });
+      return;
+    }
+    blobs.forEach((b) => (b.visible = true));
     const s = useGame.getState();
     const t = shotTime();
     const rec = s.record;
@@ -859,7 +876,7 @@ export function RunArrows() {
   );
   useFrame(() => {
     const p = useGame.getState().phase;
-    group.visible = p === 'aim' || p === 'power';
+    group.visible = (p === 'aim' || p === 'power') && !live.play;
     if (!group.visible) return;
     for (const { mesh, mover } of arrows) {
       const at = moverAt(mover, 0, mover.pre ? live.aimT : 0);
@@ -928,4 +945,100 @@ export function AimArrow() {
     mesh.geometry.attributes.position.needsUpdate = true;
   });
   return <primitive object={mesh} />;
+}
+
+// ---------------------------------------------------------------------------
+// Open play: everyone in the match engine, drawn from its state every frame.
+
+export function PlayView() {
+  const kits = useGame((s) => s.kits);
+  const mine = useProfile((s) => s.look);
+  const cache = useRef(new Map<string, { rig: Rig; blob: THREE.Mesh; stride: number }>());
+  const group = useMemo(() => new THREE.Group(), []);
+  const ball = useMemo(() => new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 24, 16), new THREE.MeshLambertMaterial({ map: ballTexture() })), []);
+  const ballBlob = useMemo(() => makeBlob(0.5), []);
+  const ring = useMemo(() => {
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.8, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffd400', transparent: true, opacity: 0.9, depthWrite: false }));
+    m.renderOrder = 2;
+    return m;
+  }, []);
+  useEffect(() => {
+    group.add(ball, ballBlob, ring);
+    return () => {
+      for (const e of cache.current.values()) disposeRig(e.rig);
+      cache.current.clear();
+      ball.geometry.dispose();
+      (ball.material as THREE.Material).dispose();
+    };
+  }, [group, ball, ballBlob, ring]);
+
+  useFrame((_, dt) => {
+    const play = live.play;
+    const on = !!play && engineView();
+    group.visible = on;
+    if (!on || !play) return;
+    const s = useGame.getState();
+    const kitKey = `${kits.mine.primary}/${kits.opp.primary}/${kits.oppKeeper.primary}`;
+    const used = new Set<string>();
+    for (const p of play.players) {
+      const key = `${p.id}:${p.look}:${p.num}:${p.you}:${kitKey}`;
+      used.add(key);
+      let e = cache.current.get(key);
+      if (!e) {
+        const look =
+          p.side === 'gk'
+            ? randomLook(p.look, kits.oppKeeper, { keeper: true })
+            : p.side === 'us'
+              ? p.you
+                ? inKit(mine, kits.mine)
+                : randomLook(p.look, kits.mine, { number: p.num })
+              : randomLook(p.look, kits.opp, { number: p.num });
+        const rig = buildCharacter(look);
+        if (p.you) rig.root.add(makeStar());
+        const blob = makeBlob(1);
+        group.add(rig.root, blob);
+        e = { rig, blob, stride: Math.random() };
+        cache.current.set(key, e);
+      }
+      const r = e.rig;
+      // Hidden for the close-up (the camera's where he's standing).
+      r.root.visible = !(s.phase === 'contact' && p.id === play.owner);
+      resetPose(r);
+      const sp = Math.hypot(p.vx, p.vz);
+      if (p.state === 'kick') poseStrike(r, p.stateT);
+      else if (p.state === 'tackle') poseTackle(r);
+      else if (sp > 0.6 || p.state === 'dribble') {
+        e.stride = (e.stride + (sp * dt) / 2.1) % 1;
+        poseRun(r, e.stride, 0);
+      } else poseIdle(r, live.clock + p.id, p.side === 'us' ? 0.4 : 1);
+      if (p.state === 'beaten') r.root.rotation.z = Math.sin(p.stateT * 9) * 0.12;
+      else r.root.rotation.z = 0;
+      r.root.position.set(p.x, 0, p.z);
+      r.root.rotation.y = p.face;
+      r.view?.update();
+      e.blob.position.set(p.x, 0.015, p.z);
+    }
+    for (const [key, e] of cache.current)
+      if (!used.has(key)) {
+        group.remove(e.rig.root, e.blob);
+        disposeRig(e.rig);
+        cache.current.delete(key);
+      }
+    // The ball, rolling with its pace.
+    const b = play.ball;
+    ball.position.set(b.p.x, b.p.y, b.p.z);
+    const v = Math.hypot(b.v.x, b.v.z);
+    if (v > 0.05) {
+      tmpV.set(b.v.z / v, 0, -b.v.x / v);
+      tmpQ.setFromAxisAngle(tmpV, (v * dt) / BALL_R);
+      ball.quaternion.premultiply(tmpQ);
+    }
+    ballBlob.position.set(b.p.x, 0.015, b.p.z);
+    // Whose call it is.
+    const c = play.owner >= 0 ? play.players.find((q) => q.id === play.owner) : null;
+    ring.visible = !!c && s.phase === 'aim';
+    if (c) ring.position.set(c.x, 0.03, c.z);
+    ring.scale.setScalar(1 + Math.sin(live.clock * 6) * 0.06);
+  });
+  return <primitive object={group} />;
 }

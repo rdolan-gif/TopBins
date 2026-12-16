@@ -2049,3 +2049,16 @@ table.league tr.opp {
 .hint.no-arrows::after {
   content: none;
 }
+.play-msg {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  font-family: var(--display);
+  font-size: 30px;
+  color: #7ff3ff;
+  -webkit-text-stroke: 2px var(--navy);
+  text-shadow: 0 4px 0 var(--navy);
+  pointer-events: none;
+  display: none;
+  white-space: nowrap;
+}

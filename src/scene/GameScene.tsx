@@ -1,4 +1,4 @@
-import { AimArrow, AimPreview, Ball, BallTrail, Keeper, Movers, RunArrows, Taker, Wall } from './Actors';
+import { AimArrow, AimPreview, Ball, BallTrail, Keeper, Movers, PlayView, RunArrows, Taker, Wall } from './Actors';
 import { Celebration } from './Celebration';
 import { Confetti } from './Confetti';
 import { AdaptiveDpr, CameraRig, Director } from './Director';
@@ -18,6 +18,7 @@ export function GameScene() {
       <Keeper />
       <Taker />
       <Movers />
+      <PlayView />
       <Celebration />
       <HubPlayer />
       <Ball />
