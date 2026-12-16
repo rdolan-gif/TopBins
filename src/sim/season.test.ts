@@ -38,8 +38,9 @@ describe('season', () => {
     const w = startingWorld();
     expect(w[MAX_TIER].length).toBe(20);
     for (let t = 1; t < MAX_TIER; t++) expect(w[t].length).toBe(24);
-    const all = Object.values(w).flat();
+    const all = [1, 2, 3, 4].flatMap((t) => w[t]);
     expect(new Set(all).size).toBe(92);
+    expect(w[0].length).toBe(20); // the pubs
     for (let t = 1; t <= MAX_TIER; t++) {
       const s = newSeason(w[t][3], t, 1, 42, w);
       expect(s.clubs[0]).toBe(w[t][3]);
@@ -58,7 +59,8 @@ describe('season', () => {
       while (!seasonOver(s)) s = playRound(s, i++ % 2 ? [3, 0] : null);
       const next = nextWorld(w, s, year);
       for (let t = 1; t <= MAX_TIER; t++) expect(next[t].length).toBe(w[t].length);
-      expect(new Set(Object.values(next).flat()).size).toBe(92);
+      expect(new Set([1, 2, 3, 4].flatMap((t) => next[t])).size).toBe(92);
+      expect(next[0]).toEqual(w[0]);
       const at = Number(Object.keys(next).find((t) => next[Number(t)].includes(you)));
       expect(at).toBe(nextTier(s));
       // Exactly three clubs changed between each pair of neighbouring divisions.
@@ -106,5 +108,39 @@ describe('season', () => {
     expect(goals / 2000).toBeLessThan(3.4);
     expect(favWins).toBeGreaterThan(dogWins * 2);
     expect(dogWins).toBeGreaterThan(100); // upsets happen
+  });
+});
+
+describe('prologue: the pub league', () => {
+  it('ten games against ten pubs, byes skipped, then three League Two offers', async () => {
+    const { contractOffers } = await import('./contracts');
+    const { PUB_TIER } = await import('./clubs');
+    const { PUB_GAMES } = await import('./season');
+    const w = startingWorld();
+    for (let seed = 1; seed <= 20; seed++) {
+      let s = newSeason(w[PUB_TIER][seed % w[PUB_TIER].length], PUB_TIER, 0, seed, w);
+      expect(s.clubs.length).toBe(PUB_GAMES + 1);
+      let games = 0;
+      while (!seasonOver(s)) {
+        expect(nextFixture(s)).not.toBeNull();
+        s = playRound(s, [1, 0]);
+        games++;
+      }
+      expect(games).toBe(PUB_GAMES);
+      expect(table(s).find((r) => r.club === 0)!.p).toBe(PUB_GAMES);
+      expect(fate(s)).toBe('scouted');
+      const offers = contractOffers(w, seed, 7, 5);
+      expect(offers.length).toBe(3);
+      expect(new Set(offers.map((o) => o.club)).size).toBe(3);
+      offers.forEach((o) => expect(w[1]).toContain(o.club));
+    }
+  });
+
+  it('a better pub season earns a bigger wage', async () => {
+    const { contractOffers } = await import('./contracts');
+    const w = startingWorld();
+    const good = contractOffers(w, 3, 8.5, 12);
+    const poor = contractOffers(w, 3, 5.5, 0);
+    good.forEach((o, i) => expect(o.wage).toBeGreaterThan(poor[i].wage));
   });
 });

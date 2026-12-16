@@ -5,7 +5,9 @@ import { CelebrationChoice, useProfile } from '../game/profile';
 import { useCareer } from '../game/career';
 import { useGame } from '../game/store';
 import { STAT_NAMES, Stats } from '../sim/player';
-import { fate, LEAGUE_NAMES, nextTier, ordinal, position, seasonOver, table } from '../sim/season';
+import { fate, nextTier, ordinal, position, seasonOver, table, inLeague, leagueName, PUB_GAMES, seasonLabel } from '../sim/season';
+import { PUB_TIER } from '../sim/clubs';
+import { clubDef } from '../sim/match';
 import { completed, MatchPlan, matchRating, Outcome, scoreAt } from '../sim/match';
 import { isMove, START_NAMES } from '../sim/passage';
 import { CELEBRATIONS } from '../scene/Celebration';
@@ -16,7 +18,7 @@ import { Hub } from './Hub';
 // The match wrapper around the moments: home, pre-match, the ticker between your moments,
 // and full time with your rating.
 
-export const LEAGUES = LEAGUE_NAMES;
+
 
 /** A little shirt in club colours. */
 export function Shirt({ kit, size = 54, number }: { kit: TeamKit; size?: number; number?: number }) {
@@ -64,9 +66,65 @@ export function Shirt({ kit, size = 54, number }: { kit: TeamKit; size?: number;
   );
 }
 
-const FATE_TEXT = { champions: 'CHAMPIONS!', promoted: 'PROMOTED!', relegated: 'RELEGATED', stayed: 'SEASON OVER' } as const;
+const FATE_TEXT = { champions: 'CHAMPIONS!', promoted: 'PROMOTED!', relegated: 'RELEGATED', stayed: 'SEASON OVER', scouted: 'SCOUTED!' } as const;
+
+/** End of the pub league: three League Two clubs want to sign you. */
+function Offers() {
+  const career = useCareer();
+  const st = useGame.getState();
+  const offers = useMemo(() => career.offers(), [career]);
+  const log = career.log;
+  const goals = log.reduce((a, m) => a + m.goals, 0);
+  const avg = log.length ? (log.reduce((a, m) => a + m.rating, 0) / log.length).toFixed(1) : '–';
+  useEffect(() => audio.roar(0.7), []);
+  return (
+    <div className="screen panel-screen">
+      <div className="panel">
+        <div className="eyebrow">Prologue · {leagueName(career.season.tier)}</div>
+        <div className="fate scouted">SCOUTED!</div>
+        <p className="blurb center">
+          {log.length} games for {career.club.startsWith('The ') ? '' : 'the '}{career.club}: {goals} goal{goals === 1 ? '' : 's'}, average rating {avg}. Word got round. Three League Two clubs want you in their academy.
+        </p>
+        <div className="offers">
+          {offers.map((o) => {
+            const d = clubDef(o.club);
+            const club = { name: o.club, crest: d.crest, colours: [d.primary, d.secondary] as [string, string] };
+            return (
+              <div key={o.club} className="offer">
+                <div className="offer-top">
+                  <Crest club={club} size={40} />
+                  <div>
+                    <div className="offer-name">{o.club}</div>
+                    <div className="offer-sub">{o.outlook}</div>
+                  </div>
+                </div>
+                <div className="offer-terms">
+                  <span>
+                    <b>£{o.wage}</b> a week
+                  </span>
+                  <span>
+                    <b>{o.years}</b> years
+                  </span>
+                </div>
+                <button className="btn go" onClick={() => (audio.unlock(), st.sign(o))}>
+                  Sign ▸
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function SeasonEnd() {
+  const career = useCareer();
+  if (career.season.tier === PUB_TIER) return <Offers />;
+  return <SeasonReview />;
+}
+
+function SeasonReview() {
   const career = useCareer();
   const st = useGame.getState();
   const season = career.season;
@@ -83,17 +141,17 @@ function SeasonEnd() {
     <div className="screen panel-screen">
       <div className="panel">
         <div className="eyebrow">
-          Season {season.year} · {LEAGUE_NAMES[season.tier - 1]}
+          {seasonLabel(season.year)} · {leagueName(season.tier)}
         </div>
         <div className={`fate ${f}`}>{FATE_TEXT[f]}</div>
         <p className="blurb center">
           {career.club} finished <b>{ordinal(pos)}</b>.{' '}
           {next !== season.tier ? (
             <>
-              Next season: <b>{LEAGUE_NAMES[next - 1]}</b>.
+              Next season: <b>{leagueName(next)}</b>.
             </>
           ) : (
-            <>Another season in {season.tier >= 3 ? 'the ' : ''}{LEAGUE_NAMES[season.tier - 1]}.</>
+            <>Another season in {inLeague(season.tier)}.</>
           )}
         </p>
         <LeagueTable season={season} />
@@ -140,13 +198,16 @@ function Fixture({ compact = false }: { compact?: boolean }) {
 /** Where both sides stand going into the game. */
 function FixtureContext({ opp }: { opp: string }) {
   const season = useCareer((s) => s.season);
-  if (season.round === 0) return <div className="context">Matchday 1 of {season.rounds.length} · first game of the season</div>;
+  const played = useCareer.getState().log.length;
+  const total = season.tier === PUB_TIER ? PUB_GAMES : season.rounds.length;
+  const label = season.tier === PUB_TIER ? 'Game' : 'Matchday';
+  if (played === 0) return <div className="context">{label} 1 of {total} · first game of the season</div>;
   const rows = table(season);
   const you = rows.findIndex((r) => r.club === 0) + 1;
   const them = rows.findIndex((r) => r.name === opp) + 1;
   return (
     <div className="context">
-      Matchday {season.round + 1} of {season.rounds.length} · you're {ordinal(you)}, they're {ordinal(them)}
+      {label} {season.tier === PUB_TIER ? played + 1 : season.round + 1} of {total} · you're {ordinal(you)}, they're {ordinal(them)}
     </div>
   );
 }
@@ -160,7 +221,7 @@ function Prematch() {
     <div className="screen panel-screen">
       <div className="panel">
         <div className="eyebrow">
-          {LEAGUES[league - 1]} · {match.plan.youAreHome ? 'Home' : 'Away'}
+          {leagueName(league)} · {match.plan.youAreHome ? 'Home' : 'Away'}
         </div>
         <Fixture />
         <div className="objective">
@@ -316,7 +377,7 @@ function Gains({ gains }: { gains: Partial<Stats> | null }) {
   return (
     <div className="gains">
       <span className="pos">
-        {ordinal(position(season))} in {LEAGUE_NAMES[season.tier - 1]}
+        {ordinal(position(season))} in {leagueName(season.tier)}
       </span>
       {keys.map((k) => (
         <span key={k} className="gain">

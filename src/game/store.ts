@@ -5,6 +5,7 @@ import { applyStats, Stats } from '../sim/player';
 import { MAX_TIER } from '../sim/clubs';
 import { nextFixture } from '../sim/season';
 import { useCareer } from './career';
+import type { Offer } from '../sim/contracts';
 import { firstStep, isMove, makeSquad, passesFor, passStep, pickCast, Player, shotStep } from '../sim/passage';
 import { useProfile } from './profile';
 import { generateMoment, randomMomentType } from '../sim/moments';
@@ -106,6 +107,7 @@ interface GameState {
   newMatch: () => void;
   openHub: (tab: HubTab) => void;
   nextSeason: () => void;
+  sign: (offer: Offer) => void;
   kickOff: () => void;
   playMoment: () => void;
   nextStep: () => void;
@@ -408,6 +410,11 @@ export const useGame = create<GameState>((set, get) => {
     },
     nextSeason: () => {
       useCareer.getState().startNextSeason();
+      const club = careerClub();
+      set({ club, league: club.tier, screen: 'home', hubTab: 'home', match: null });
+    },
+    sign: (offer) => {
+      useCareer.getState().signContract(offer);
       const club = careerClub();
       set({ club, league: club.tier, screen: 'home', hubTab: 'home', match: null });
     },

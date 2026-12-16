@@ -2,7 +2,7 @@
 // "Matchday"). Deterministic from a seed. No React, no Three.js.
 
 import type { Pattern, TeamKit } from '../game/look';
-import { CLUBS, ClubDef, colourDist, CrestShape, MAX_TIER, strengthIn } from './clubs';
+import { CLUBS, ClubDef, colourDist, CrestShape, MAX_TIER, PUB_TIER, strengthIn } from './clubs';
 import { rng } from './math';
 import { FIRST, isMove, LAST, PassageStart, randomStart } from './passage';
 import type { MomentType, Tier } from './shot';
@@ -42,7 +42,7 @@ function awayKit(d: ClubDef, alt?: string): TeamKit {
 }
 
 export function clubsInTier(tier: number) {
-  return CLUBS[Math.max(1, Math.min(MAX_TIER, tier))];
+  return CLUBS[Math.max(PUB_TIER, Math.min(MAX_TIER, tier))];
 }
 
 /** A club as it lines up against `avoid`: home kit, or a change strip if the kits clash. */
@@ -62,7 +62,7 @@ export function makeClub(d: ClubDef, tier: number, avoid?: Club): Club {
 
 /** Any club by name, from whichever tier lists it. */
 export function clubDef(name: string): ClubDef {
-  for (let t = 1; t <= MAX_TIER; t++) {
+  for (let t = PUB_TIER; t <= MAX_TIER; t++) {
     const d = CLUBS[t].find((c) => c.name === name);
     if (d) return d;
   }
@@ -153,7 +153,7 @@ export function planMatch(seed: number, you: Club, opp?: Club, home?: boolean): 
       return { minute, start, seed: ms, mate };
     });
   const oppGoals = oppMin.map((minute) => ({ minute, scorer: name() }));
-  const level = Math.min(1, ((you.tier - 1) / (MAX_TIER - 1)) * 0.8 + (opp.strength - 0.35) * 0.4);
+  const level = Math.max(0, Math.min(1, ((you.tier - 1) / (MAX_TIER - 1)) * 0.8 + (opp.strength - 0.35) * 0.4 - (you.tier === PUB_TIER ? 0.1 : 0)));
   return { seed, you, opp, youAreHome, level, moments, oppGoals, toWin: nOpp + 1, toDraw: nOpp };
 }
 

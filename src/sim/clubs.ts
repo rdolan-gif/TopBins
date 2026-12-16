@@ -29,11 +29,36 @@ const def = (r: Row): Omit<ClubDef, 'tier'> => ({ name: r[0], short: r[1], prima
 
 /** The English pyramid for now: League Two (1) up to the top flight (4). Europe comes later. */
 export const MAX_TIER = 4;
+/** Tier 0: the pub league, your prologue season before a League Two club signs you. */
+export const PUB_TIER = 0;
 
 const R = '#e0201b';
 const tier = (t: number, rows: Row[]) => rows.map((r) => ({ ...def(r), tier: t }));
 
 export const CLUBS: Record<number, ClubDef[]> = {
+  // Sunday pub teams: real (and very common) pub names, in whatever kit the landlord could get.
+  0: tier(0, [
+    ['Red Lion', 'RLI', R, W, 'plain', W, R, 'shield', 0.55, NAVY],
+    ['Gardeners Arms', 'GAR', '#1b8a3a', W, 'hoops', W, '#1b8a3a', 'round', 0.45, '#ffd400'],
+    ['Royal Oak', 'ROK', '#145a32', '#d9a441', 'plain', '#145a32', '#d9a441', 'ornate', 0.6, W],
+    ['White Hart', 'WHH', W, NAVY, 'band', NAVY, W, 'shield', 0.5, NAVY],
+    ['Crown & Anchor', 'CAN', NAVY, '#d9a441', 'sash', NAVY, NAVY, 'ornate', 0.52, W],
+    ['Kings Head', 'KHD', '#5b2a86', W, 'plain', W, '#5b2a86', 'shield', 0.48, '#ffd400'],
+    ['The Plough', 'PLO', '#ff7a00', K, 'plain', K, '#ff7a00', 'round', 0.4, W],
+    ['Black Horse', 'BHO', K, W, 'sleeves', K, K, 'shield', 0.58, '#ffd400'],
+    ['Rose & Crown', 'RCR', '#e8457a', W, 'plain', W, '#e8457a', 'round', 0.42, NAVY],
+    ['The Swan', 'SWN', W, '#6cabdd', 'sleeves', W, W, 'oval', 0.38, '#6cabdd'],
+    ['The Bell', 'BEL', '#ffcc00', K, 'band', K, '#ffcc00', 'round', 0.46, K],
+    ['Wheatsheaf', 'WHE', '#e0a526', '#1b8a3a', 'stripes', '#1b8a3a', '#e0a526', 'shield', 0.44, W],
+    ['Fox & Hounds', 'FOX', '#e8641b', W, 'halves', W, '#e8641b', 'round', 0.5, NAVY],
+    ['Queens Head', 'QHD', '#6a2c91', '#d9a441', 'sash', '#6a2c91', '#6a2c91', 'ornate', 0.54, W],
+    ['Coach & Horses', 'COH', '#7a1f3d', '#95bfe5', 'sleeves', W, '#7a1f3d', 'shield', 0.47, W],
+    ['The Railway', 'RAI', NAVY, R, 'hoops', NAVY, R, 'round', 0.43, '#ffd400'],
+    ['Nags Head', 'NAG', '#7a4b22', W, 'plain', W, '#7a4b22', 'shield', 0.36, '#ffd400'],
+    ['The Anchor', 'ANC', '#6cabdd', NAVY, 'plain', NAVY, '#6cabdd', 'round', 0.41, NAVY],
+    ['Cricketers Arms', 'CRI', W, '#1b8a3a', 'band', W, '#1b8a3a', 'shield', 0.49, '#1b8a3a'],
+    ['Golden Lion', 'GLI', '#d9a441', R, 'plain', R, '#d9a441', 'oval', 0.56, R],
+  ]),
   4: tier(4, [
     ['Arsenull', 'ARS', '#ef0107', W, 'sleeves', W, '#ef0107', 'shield', 0.92, '#ffd400'],
     ['Aston Vanilla', 'AVL', '#670e36', '#95bfe5', 'sleeves', W, '#670e36', 'shield', 0.74, W],

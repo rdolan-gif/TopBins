@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { PUB_TIER } from '../sim/clubs';
+import { contractOffers, Offer } from '../sim/contracts';
 import { generateClub } from '../sim/match';
 import { MatchContribution, matchGrowth, muscleFor, seasonGrowth, START_AGE, START_STATS, Stats } from '../sim/player';
 import { fate, Fate, newSeason, nextWorld, playRound, position, Season, seasonOver, startingWorld, World } from '../sim/season';
@@ -7,8 +9,8 @@ import { useProfile } from './profile';
 // Your career, autosaved on this device: club, age, stats, this season and past ones.
 // One career at a time (DESIGN.md section 1).
 
-// v2: the English pyramid (v1 saves used the old invented leagues, so they start afresh).
-const KEY = 'topbins.career.v2';
+// v3: careers start with the pub-league prologue (older saves start afresh).
+const KEY = 'topbins.career.v3';
 
 export interface MatchLog {
   round: number;
@@ -36,6 +38,7 @@ export interface CareerData {
   v: 2;
   club: string;
   world: World; // who's in which division this season
+  contract?: { wage: number; years: number }; // signed after the pub-league prologue
   age: number;
   stats: Stats;
   season: Season;
@@ -48,6 +51,9 @@ interface Career extends CareerData {
   recordMatch: (score: [number, number], rating: number, c: MatchContribution) => Partial<Stats>;
   /** Birthday, promotion or relegation, and a fresh fixture list. */
   startNextSeason: () => void;
+  /** After the pub league: the three League Two clubs who want you. */
+  offers: () => Offer[];
+  signContract: (offer: Offer) => void;
   newCareer: () => void;
 }
 
@@ -61,10 +67,10 @@ function fresh(keepClub = true): CareerData {
   } catch {
     /* private mode */
   }
-  // You start out at a League Two club.
-  const club = generateClub(seed || newSeed(), 1).name;
+  // You start out at your local pub team: ten games to catch a scout's eye (season 0, the prologue).
+  const club = generateClub(seed || newSeed(), PUB_TIER).name;
   const world = startingWorld();
-  return { v: 2, club, world, age: START_AGE, stats: { ...START_STATS }, season: newSeason(club, 1, 1, newSeed(), world), log: [], history: [] };
+  return { v: 2, club, world, age: START_AGE, stats: { ...START_STATS }, season: newSeason(club, PUB_TIER, 0, newSeed(), world), log: [], history: [] };
 }
 
 function load(): CareerData {
@@ -82,8 +88,8 @@ function load(): CareerData {
 
 function save(d: CareerData) {
   try {
-    const { v, club, world, age, stats, season, log, history } = d;
-    localStorage.setItem(KEY, JSON.stringify({ v, club, world, age, stats, season, log, history }));
+    const { v, club, world, contract, age, stats, season, log, history } = d;
+    localStorage.setItem(KEY, JSON.stringify({ v, club, world, contract, age, stats, season, log, history }));
   } catch {
     /* private mode: this session only */
   }
@@ -93,6 +99,21 @@ function save(d: CareerData) {
 function syncBody(d: CareerData) {
   const p = useProfile.getState();
   useProfile.setState({ look: { ...p.look, body: { age: d.age, muscle: muscleFor(d.stats) } } });
+}
+
+function summarise(s: CareerData): SeasonSummary {
+  const played = s.log.length;
+  return {
+    year: s.season.year,
+    tier: s.season.tier,
+    club: s.club,
+    pos: position(s.season),
+    fate: fate(s.season),
+    played,
+    goals: s.log.reduce((a, m) => a + m.goals, 0),
+    assists: s.log.reduce((a, m) => a + m.assists, 0),
+    avgRating: played ? Math.round((s.log.reduce((a, m) => a + m.rating, 0) / played) * 10) / 10 : 0,
+  };
 }
 
 export const useCareer = create<Career>((set, get) => {
@@ -127,19 +148,8 @@ export const useCareer = create<Career>((set, get) => {
     },
     startNextSeason: () => {
       const s = get();
-      if (!seasonOver(s.season)) return;
-      const played = s.log.length;
-      const summary: SeasonSummary = {
-        year: s.season.year,
-        tier: s.season.tier,
-        club: s.club,
-        pos: position(s.season),
-        fate: fate(s.season),
-        played,
-        goals: s.log.reduce((a, m) => a + m.goals, 0),
-        assists: s.log.reduce((a, m) => a + m.assists, 0),
-        avgRating: played ? Math.round((s.log.reduce((a, m) => a + m.rating, 0) / played) * 10) / 10 : 0,
-      };
+      if (!seasonOver(s.season) || s.season.tier === PUB_TIER) return;
+      const summary = summarise(s);
       const seed = newSeed();
       const world = nextWorld(s.world, s.season, seed);
       const tier = Number(Object.keys(world).find((t) => world[Number(t)].includes(s.club)));
@@ -150,6 +160,23 @@ export const useCareer = create<Career>((set, get) => {
         season: newSeason(s.club, tier, s.season.year + 1, seed, world),
         log: [],
         history: [...s.history, summary],
+      });
+    },
+    offers: () => {
+      const s = get();
+      const sum = summarise(s);
+      return contractOffers(s.world, s.season.seed, sum.avgRating || 6, sum.goals);
+    },
+    signContract: (offer) => {
+      const s = get();
+      if (!seasonOver(s.season) || s.season.tier !== PUB_TIER) return;
+      // Signed: same summer, same age. Season 1 starts in League Two.
+      commit({
+        club: offer.club,
+        contract: { wage: offer.wage, years: offer.years },
+        season: newSeason(offer.club, 1, 1, newSeed(), s.world),
+        log: [],
+        history: [...s.history, summarise(s)],
       });
     },
     newCareer: () => commit(fresh(false)),

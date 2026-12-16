@@ -1,13 +1,21 @@
 // A league season (DESIGN.md sections 4-5): fixtures, simulated results for the other games,
 // the table, and promotion / relegation. Pure data, deterministic from a seed.
 
-import { CLUBS, MAX_TIER, strengthIn } from './clubs';
+import { CLUBS, MAX_TIER, PUB_TIER, strengthIn } from './clubs';
 import { clubDef } from './match';
 import { rng } from './math';
 
 // The English pyramid: League Two (1) to the top flight (4), the real clubs in each division
 // (parody names). Each club plays every other once a season: 19 or 23 matchdays.
 export const LEAGUE_NAMES = ['League Two', 'League One', 'Championship', 'Top Flight'];
+export const PUB_LEAGUE = 'Sunday Pub League';
+/** The pub league's prologue: 10 games against 10 other pubs, then the scouts come calling. */
+export const PUB_GAMES = 10;
+export const leagueName = (tier: number) => (tier === PUB_TIER ? PUB_LEAGUE : LEAGUE_NAMES[tier - 1]);
+/** "Season 3", or "Prologue" for the pub league. */
+export const seasonLabel = (year: number) => (year === 0 ? 'Prologue' : `Season ${year}`);
+/** "in League Two", "in the Championship". */
+export const inLeague = (tier: number) => (tier >= 3 || tier === PUB_TIER ? 'the ' : '') + leagueName(tier);
 export const UP = 3; // promoted (not from the top tier)
 export const DOWN = 3; // relegated (not from League Two: there's nowhere below yet)
 
@@ -80,9 +88,28 @@ export function newSeason(you: string, tier: number, year: number, seed: number,
     const j = Math.floor(r() * (i + 1));
     [others[i], others[j]] = [others[j], others[i]];
   }
-  // Even numbers so nobody sits a week out (the real divisions are 20 and 24).
-  const clubs = [you, ...(others.length % 2 ? others : others.slice(0, -1))];
-  return { year, tier, seed, clubs, rounds: roundRobin(clubs.length, seed), round: 0 };
+  // The pub league: you and ten others. The real divisions: everyone (20 or 24).
+  const clubs = [you, ...(tier === PUB_TIER ? others.slice(0, PUB_GAMES) : others)];
+  // An odd number: a dummy side makes the rounds, and whoever it's drawn against has a week off.
+  const n = clubs.length + (clubs.length % 2);
+  const rounds = roundRobin(n, seed).map((round) => round.filter((f) => f.home < clubs.length && f.away < clubs.length));
+  return skipByes({ year, tier, seed, clubs, rounds, round: 0 });
+}
+
+/** Rounds you sit out are played without you. */
+function skipByes(s: Season): Season {
+  while (!seasonOver(s) && !s.rounds[s.round].some((f) => f.home === 0 || f.away === 0)) s = simulateRound(s);
+  return s;
+}
+
+function simulateRound(s: Season, yourScore: [number, number] | null = null): Season {
+  const rounds = s.rounds.map((round) => round.map((f) => ({ ...f })));
+  rounds[s.round].forEach((f, i) => {
+    if (f.score) return;
+    const mine = f.home === 0 || f.away === 0;
+    f.score = mine && yourScore ? yourScore : simulateResult(s.clubs[f.home], s.clubs[f.away], s.seed * 1000 + s.round * 31 + i, s.tier);
+  });
+  return { ...s, rounds, round: s.round + 1 };
 }
 
 const poisson = (r: () => number, lam: number) => {
@@ -107,14 +134,7 @@ export function simulateResult(home: string, away: string, seed: number, tier = 
 
 /** Your match goes in; the rest of the round is simulated; on to the next round. */
 export function playRound(s: Season, yourScore: [number, number] | null): Season {
-  const rounds = s.rounds.map((round) => round.map((f) => ({ ...f })));
-  const round = rounds[s.round];
-  round.forEach((f, i) => {
-    if (f.score) return;
-    if (f.home === 0 || f.away === 0) f.score = yourScore ?? simulateResult(s.clubs[f.home], s.clubs[f.away], s.seed * 1000 + s.round * 31 + i, s.tier);
-    else f.score = simulateResult(s.clubs[f.home], s.clubs[f.away], s.seed * 1000 + s.round * 31 + i, s.tier);
-  });
-  return { ...s, rounds, round: s.round + 1 };
+  return skipByes(simulateRound(s, yourScore));
 }
 
 export const seasonOver = (s: Season) => s.round >= s.rounds.length;
@@ -151,9 +171,10 @@ export function table(s: Season): Row[] {
 /** 1-based league position of your club. */
 export const position = (s: Season) => table(s).findIndex((r) => r.club === 0) + 1;
 
-export type Fate = 'champions' | 'promoted' | 'stayed' | 'relegated';
+export type Fate = 'champions' | 'promoted' | 'stayed' | 'relegated' | 'scouted';
 
 export function fate(s: Season): Fate {
+  if (s.tier === PUB_TIER) return 'scouted';
   const pos = position(s);
   const n = s.clubs.length;
   if (pos === 1 && s.tier === MAX_TIER) return 'champions';
@@ -164,6 +185,7 @@ export function fate(s: Season): Fate {
 
 /** Which zone a table position is in, for colouring. */
 export function zone(s: Season, pos: number): 'up' | 'down' | '' {
+  if (s.tier === PUB_TIER) return '';
   const n = s.clubs.length;
   if (s.tier < MAX_TIER ? pos <= UP : pos === 1) return 'up';
   if (s.tier > 1 && pos > n - DOWN) return 'down';
@@ -188,14 +210,14 @@ export function simulateTable(tier: number, clubs: string[], seed: number): stri
 /** The summer: three up and three down between each pair of divisions (your league from its real table). */
 export function nextWorld(world: World, yours: Season, seed: number): World {
   const finals: Record<number, string[]> = {};
-  for (let t = 1; t <= MAX_TIER; t++) finals[t] = t === yours.tier ? table(yours).map((r) => r.name) : simulateTable(t, world[t], seed * 17 + t);
+  for (let t = 1; t <= MAX_TIER; t++) finals[t] = t === yours.tier && yours.tier !== PUB_TIER ? table(yours).map((r) => r.name) : simulateTable(t, world[t], seed * 17 + t);
   // Anyone left out of your league to make the numbers even sits mid-table.
-  if (yours.clubs.length < world[yours.tier].length) {
+  if (yours.tier !== PUB_TIER && yours.clubs.length < world[yours.tier].length) {
     const missing = world[yours.tier].filter((n) => !yours.clubs.includes(n));
     const mid = Math.floor(finals[yours.tier].length / 2);
     finals[yours.tier].splice(mid, 0, ...missing);
   }
-  const out: World = {};
+  const out: World = { [PUB_TIER]: world[PUB_TIER] };
   for (let t = 1; t <= MAX_TIER; t++) {
     const f = finals[t];
     const up = t < MAX_TIER ? f.slice(0, UP) : [];

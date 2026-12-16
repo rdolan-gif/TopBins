@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { audio } from '../game/audio';
 import { useCareer } from '../game/career';
 import { useGame, HubTab, Mode } from '../game/store';
-import { MAX_TIER } from '../sim/clubs';
+import { MAX_TIER, PUB_TIER } from '../sim/clubs';
 import { clubDef, makeClub } from '../sim/match';
 import { MOMENT_NAMES } from '../sim/moments';
 import { overall } from '../sim/player';
-import { LEAGUE_NAMES, nextFixture, ordinal, position, Season, table } from '../sim/season';
+import { leagueName, PUB_GAMES, seasonLabel, nextFixture, ordinal, position, Season, table } from '../sim/season';
 import type { MomentType } from '../sim/shot';
 import { Crest } from './Crest';
 import { LeagueTable, StatBars } from './Career';
@@ -19,12 +19,14 @@ const resultOf = (a: number, b: number): Result => (a > b ? 'W' : a < b ? 'L' : 
 
 /** Your games this season, in order: played ones with the score (yours first). */
 function yourGames(season: Season) {
-  return season.rounds.map((round, i) => {
-    const f = round.find((x) => x.home === 0 || x.away === 0)!;
+  // Rounds you sit out (a bye in the pub league) aren't your games.
+  return season.rounds.flatMap((round, i) => {
+    const f = round.find((x) => x.home === 0 || x.away === 0);
+    if (!f) return [];
     const home = f.home === 0;
     const opp = season.clubs[home ? f.away : f.home];
     const score = f.score ? ((home ? f.score : [f.score[1], f.score[0]]) as [number, number]) : null;
-    return { round: i, opp, home, score, result: score ? resultOf(score[0], score[1]) : null };
+    return [{ round: i, opp, home, score, result: score ? resultOf(score[0], score[1]) : null }];
   });
 }
 
@@ -92,7 +94,7 @@ function Header() {
       <div className="hub-club">
         <div className="hub-name">{club.name}</div>
         <div className="hub-sub">
-          {LEAGUE_NAMES[season.tier - 1]} · {season.round ? ordinal(position(season)) : `Season ${season.year}`}
+          {leagueName(season.tier)} · {season.round ? ordinal(position(season)) : seasonLabel(season.year)}
         </div>
       </div>
       <div className="hub-me" onClick={() => useGame.getState().openHub('season')}>
@@ -107,16 +109,17 @@ function Header() {
 
 function NextMatch() {
   const club = useGame((s) => s.club);
-  const season = useCareer((s) => s.season);
+  const career = useCareer();
+  const season = career.season;
   const st = useGame.getState();
   const fx = nextFixture(season);
   if (!fx) {
     return (
       <div className="next-card done">
-        <div className="nc-k">Season {season.year} is over</div>
-        <div className="nc-title">You finished {ordinal(position(season))}</div>
+        <div className="nc-k">{seasonLabel(season.year)} is over</div>
+        <div className="nc-title">{season.tier === PUB_TIER ? 'The scouts have been watching…' : `You finished ${ordinal(position(season))}`}</div>
         <button className="btn go big" onClick={() => (audio.unlock(), st.newMatch())}>
-          Season review ▸
+          {season.tier === PUB_TIER ? 'See your offers ▸' : 'Season review ▸'}
         </button>
       </div>
     );
@@ -129,7 +132,7 @@ function NextMatch() {
     <div className="next-card">
       <div className="nc-row">
         <span className="nc-k">
-          Matchday {fx.round + 1}/{season.rounds.length} · {fx.home ? 'Home' : 'Away'}
+          {season.tier === PUB_TIER ? `Pub league · game ${career.log.length + 1} of ${PUB_GAMES}` : `Matchday ${fx.round + 1}/${season.rounds.length}`} · {fx.home ? 'Home' : 'Away'}
         </span>
         <Form season={season} />
       </div>
@@ -175,22 +178,27 @@ function SeasonTab() {
       {view === 'table' && (
         <>
           <div className="eyebrow">
-            {LEAGUE_NAMES[season.tier - 1]} · Season {season.year} · Matchday {Math.min(season.round, season.rounds.length)}/{season.rounds.length}
+            {leagueName(season.tier)} · {seasonLabel(season.year)} ·{' '}
+            {season.tier === PUB_TIER ? `game ${career.log.length}/${PUB_GAMES}` : `Matchday ${Math.min(season.round, season.rounds.length)}/${season.rounds.length}`}
           </div>
           <LeagueTable season={season} />
           <div className="legend">
-            <span className="up">{season.tier < MAX_TIER ? 'Promotion' : 'Champions'}</span>
+            {season.tier === PUB_TIER ? (
+              <span>Ten games. The scouts are watching.</span>
+            ) : (
+              <span className="up">{season.tier < MAX_TIER ? 'Promotion' : 'Champions'}</span>
+            )}
             {season.tier > 1 && <span className="down">Relegation</span>}
           </div>
         </>
       )}
       {view === 'fixtures' && (
         <ul className="fixtures">
-          {games.map((g) => {
+          {games.map((g, i) => {
             const d = clubDef(g.opp);
             return (
               <li key={g.round} className={g.round === season.round ? 'next' : ''}>
-                <span className="fx-md">{g.round + 1}</span>
+                <span className="fx-md">{i + 1}</span>
                 <span className="fx-ha">{g.home ? 'H' : 'A'}</span>
                 <Crest club={{ name: g.opp, crest: d.crest, colours: [d.primary, d.secondary] }} size={18} />
                 <span className="fx-opp">{g.opp}</span>
@@ -229,9 +237,9 @@ function SeasonTab() {
               <ul className="history">
                 {[...career.history].reverse().map((h) => (
                   <li key={h.year}>
-                    <span className="h-year">S{h.year}</span>
+                    <span className="h-year">{h.year === 0 ? 'Pub' : `S${h.year}`}</span>
                     <span className="h-league">
-                      {LEAGUE_NAMES[h.tier - 1]}, {ordinal(h.pos)}
+                      {leagueName(h.tier)}, {ordinal(h.pos)}
                       {h.fate !== 'stayed' ? ` · ${h.fate}` : ''}
                     </span>
                     <span className="h-stats">
@@ -265,10 +273,10 @@ function TrainTab() {
   const st = useGame.getState();
   return (
     <div className="hub-panel">
-      <div className="eyebrow">Practice any situation at your level ({LEAGUE_NAMES[tier - 1]})</div>
+      <div className="eyebrow">Practice any situation at your level ({leagueName(tier)})</div>
       <div className="drills">
         {DRILLS.map((d) => (
-          <button key={d.mode} className="drill" onClick={() => (audio.unlock(), st.setPractice(d.mode, tier))}>
+          <button key={d.mode} className="drill" onClick={() => (audio.unlock(), st.setPractice(d.mode, Math.max(1, tier)))}>
             <b>{d.mode === 'mixed' ? 'Mixed' : MOMENT_NAMES[d.mode as MomentType]}</b>
             <span>{d.blurb}</span>
           </button>
