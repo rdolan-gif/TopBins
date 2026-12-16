@@ -74,3 +74,42 @@ describe('passage starts', () => {
     }
   });
 });
+
+describe('one set of players per move', () => {
+  it('the same players carry on from touch to touch, from where the last one left them', async () => {
+    const P = await import('./passage');
+    const { simulateShot, sweetSpot } = await import('./shot');
+    let continued = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const squad = P.makeSquad(seed, 10);
+      let w = P.newWorld('regain', seed, squad, 1, P.pickCast(seed, squad, 1, 3));
+      expect(w.players.filter((p) => p.side === 'us').length).toBe(4);
+      expect(w.players.filter((p) => p.side === 'them').length).toBe(3);
+      expect(w.players.some((p) => p.squad === 0)).toBe(true); // you're on the pitch
+      const step = P.worldStep(w, seed, 0.2, false, 'X');
+      const ids = new Set(w.players.filter((p) => p.id !== w.carrier).map((p) => p.id));
+      expect(new Set(step.movers.map((m) => m.id))).toEqual(ids);
+      // Pass to a runner with a clean strike.
+      const m = step.movers.find((x) => x.role === 'mate')!;
+      const d = { x: m.to.x - step.ball.x, z: m.to.z - step.ball.z };
+      const yaw = Math.atan2(step.toGoal.x * d.z - step.toGoal.z * d.x, step.toGoal.x * d.x + step.toGoal.z * d.z);
+      const power = Math.min(1, Math.max(0, (9 + Math.hypot(d.x, d.z) * 0.35 - 7) / 20));
+      const sw = sweetSpot(step, yaw, power);
+      const rec = simulateShot(step, { yaw, elev: 0, contact: sw, power, sweet: sw, sweetR: 0.16 });
+      if (!rec.result.received) continue;
+      continued++;
+      const rid = step.movers[rec.result.contactBy].id!;
+      const before = w;
+      w = P.updateWorld(w, step, rec, rid, rec.result.received);
+      expect(w.carrier).toBe(rid);
+      expect(P.carrierOf(w).x).toBeCloseTo(rec.result.received.x, 5);
+      // The old carrier stays where he played it; the rest moved with the play.
+      expect(w.players.find((p) => p.id === before.carrier)!.x).toBe(P.carrierOf(before).x);
+      // The shot uses the same people.
+      const shot = P.worldShot(w, seed + 1, 0.2);
+      expect(new Set(shot.movers.map((x) => x.id))).toEqual(new Set(w.players.filter((p) => p.id !== w.carrier).map((p) => p.id)));
+      expect(shot.controls).toBe('drag');
+    }
+    expect(continued).toBeGreaterThan(6);
+  });
+});

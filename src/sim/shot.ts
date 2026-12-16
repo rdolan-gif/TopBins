@@ -73,6 +73,11 @@ export interface Mover {
   pre: boolean; // already moving while you line it up (open play pressure)
   block: boolean; // can block a shot
   contest: boolean; // can win the ball before a teammate
+  // Passages of play: who this is, so the same player carries on from touch to touch.
+  id?: number;
+  look?: number; // look seed
+  num?: number; // shirt number
+  you?: boolean; // your own player (★)
 }
 
 export interface CrossSetup {

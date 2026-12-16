@@ -4,7 +4,7 @@
 
 import { DEG, add, clamp, len, norm, rng, scale, sub, v3, V3 } from './math';
 import { ballAt, base, edgeAt, flat, generateMoment, keeperFor, oneOnOneAt, toDrag } from './moments';
-import type { MomentType, Mover, ShotSetup } from './shot';
+import { MOVER_STRIDE, type MomentType, type Mover, type ShotRecord, type ShotSetup } from './shot';
 
 export type PassageStart = 'freekick' | 'penalty' | 'corner' | 'throwin' | 'regain' | 'counter' | 'press' | 'shortCorner' | 'wideFreekick';
 
@@ -183,6 +183,8 @@ const MOVE_TITLES: Partial<Record<PassageStart, string>> = {
   shortCorner: 'SHORT CORNER',
 };
 
+export const moveTitle = (start: PassageStart) => MOVE_TITLES[start] ?? 'PASS!';
+
 /** The first step of a passage. Set pieces reuse the dedicated moments. */
 export function firstStep(start: PassageStart, seed: number, L: number, passes: number): ShotSetup {
   if (start === 'wideFreekick') return wideFreeKick(seed, L);
@@ -203,3 +205,191 @@ function wideFreeKick(seed: number, L: number): ShotSetup {
 /** How many passes before the chance. */
 export const passesFor = (seed: number, start?: PassageStart) =>
   start === 'press' || start === 'shortCorner' ? 1 : rng(seed * 3 + 11)() < 0.55 ? 2 : 1;
+
+// ---------------------------------------------------------------------------
+// One move, one set of players (DESIGN.md section 3, "Matchday"): about four of yours against
+// three defenders and the keeper. Everyone carries on from where they were: each touch's runs,
+// marking and pressing start from the positions the last one ended in.
+
+export interface PitchPlayer {
+  id: number;
+  side: 'us' | 'them';
+  squad: number; // ours: index into the squad (0 is you); theirs: -1
+  x: number;
+  z: number;
+  look: number; // look seed
+  num: number;
+}
+
+export interface PassageWorld {
+  players: PitchPlayer[];
+  carrier: number; // id of the player on the ball
+}
+
+const clampX = (x: number) => clamp(x, -30, 30);
+const clampZ = (z: number) => clamp(z, 6, 46);
+
+/** Kick-off of a move: you (or a teammate) on the ball, three teammates ahead, three defenders. */
+export function newWorld(start: PassageStart, seed: number, squad: Player[], carrierSquad: number, others: number[]): PassageWorld {
+  const r = rng(seed * 23 + 9);
+  const ball = startBall(start, seed);
+  const players: PitchPlayer[] = [];
+  const us = (i: number, x: number, z: number) =>
+    players.push({ id: players.length, side: 'us', squad: i, x: clampX(x), z: clampZ(z), look: squad[i].seed, num: squad[i].number });
+  us(carrierSquad, ball.x, ball.z);
+  const centre = clamp(ball.x * 0.45, -10, 10);
+  const lanes = [-1, 1, 0];
+  others.forEach((sq, k) => {
+    const x = centre + lanes[k % 3] * (7 + r() * 3) + (r() * 2 - 1) * 2;
+    const z = Math.min(ball.z - 4 - r() * 8, 40) - (k === 2 ? 4 : 0);
+    us(sq, x, Math.max(z, start === 'shortCorner' ? 12 : 10));
+  });
+  // Theirs: one near the ball (goal-side), the others goal-side of our two furthest forward.
+  const used = new Set<number>();
+  const nums = () => {
+    let n = 2 + Math.floor(r() * 22);
+    while (used.has(n)) n = 2 + Math.floor(r() * 22);
+    used.add(n);
+    return n;
+  };
+  const them = (x: number, z: number) => players.push({ id: 10 + players.filter((p) => p.side === 'them').length, side: 'them', squad: -1, x: clampX(x), z: clampZ(z), look: Math.floor(r() * 1e9), num: nums() });
+  const toG = norm(v3(-ball.x, 0, -ball.z));
+  them(ball.x + toG.x * 4 + (r() * 2 - 1), ball.z + toG.z * 4);
+  const forward = players.filter((p) => p.side === 'us' && p.squad !== carrierSquad).sort((a, b) => a.z - b.z);
+  for (const p of forward.slice(0, 2)) them(p.x + (r() < 0.5 ? -1 : 1) * 1.2, p.z - 1.6);
+  return { players, carrier: 0 };
+}
+
+const playerById = (w: PassageWorld, id: number) => w.players.find((p) => p.id === id)!;
+export const carrierOf = (w: PassageWorld) => playerById(w, w.carrier);
+
+const moverOf = (p: PitchPlayer, role: Mover['role'], to: V3, speed: number, extra: Partial<Mover> = {}): Mover => ({
+  role,
+  from: v3(p.x, 0, p.z),
+  to,
+  speed,
+  delay: 0,
+  pre: false,
+  block: false,
+  contest: false,
+  id: p.id,
+  look: p.look,
+  num: p.num,
+  you: p.side === 'us' && p.squad === 0,
+  ...extra,
+});
+
+/** Whoever's nearest the ball closes in (he'll slide in as you strike); he can't be miles off. */
+function presser(w: PassageWorld, ball: V3) {
+  const them = w.players.filter((p) => p.side === 'them');
+  const near = them.reduce((a, b) => (Math.hypot(a.x - ball.x, a.z - ball.z) < Math.hypot(b.x - ball.x, b.z - ball.z) ? a : b));
+  const d = Math.hypot(near.x - ball.x, near.z - ball.z);
+  const at = d > 3.6 ? v3(ball.x + ((near.x - ball.x) / d) * 3.6, 0, ball.z + ((near.z - ball.z) / d) * 3.6) : v3(near.x, 0, near.z);
+  return { near, at };
+}
+
+/** A pass in a move, from where everyone is now. `final`: the runs go into shooting range. */
+export function worldStep(w: PassageWorld, seed: number, L: number, final: boolean, title: string): ShotSetup {
+  const r = rng(seed * 17 + 3);
+  const c = carrierOf(w);
+  const ball = ballAt(c.x, c.z);
+  const toGoal = norm(v3(-ball.x * 0.5, 0, -ball.z));
+  const s = base('pass', seed, L, ball, toGoal);
+  s.title = title;
+  s.receive = 'control';
+  const movers: Mover[] = [];
+  const mates = w.players.filter((p) => p.side === 'us' && p.id !== w.carrier);
+  const them = w.players.filter((p) => p.side === 'them');
+  const { near, at } = presser(w, ball);
+  const runTo = new Map<number, V3>();
+  for (const p of mates) {
+    // Away from the nearest defender, and forward.
+    const d = them.reduce((a, b) => (Math.hypot(a.x - p.x, a.z - p.z) < Math.hypot(b.x - p.x, b.z - p.z) ? a : b));
+    const away = Math.sign(p.x - d.x) || (r() < 0.5 ? -1 : 1);
+    const to = final
+      ? v3(clamp(p.x * 0.6 + away * 2 + (r() * 2 - 1) * 2, -14, 14), 0, clamp(Math.min(p.z - 4 - r() * 4, 12 + r() * 10), 8, 24))
+      : v3(clampX(p.x + away * (1.5 + r() * 2)), 0, clampZ(Math.min(p.z - 3 - r() * 5, ball.z + 2)));
+    runTo.set(p.id, to);
+    movers.push(moverOf(p, 'mate', to, 5));
+  }
+  // The rest of theirs mark the nearest of ours, goal-side of his run.
+  const marked = new Set<number>();
+  for (const d of them) {
+    if (d === near) continue;
+    let man: PitchPlayer | null = null;
+    for (const p of mates) if (!marked.has(p.id) && (!man || Math.hypot(p.x - d.x, p.z - d.z) < Math.hypot(man.x - d.x, man.z - d.z))) man = p;
+    if (!man) {
+      movers.push(moverOf(d, 'def', v3(d.x, 0, d.z), 3));
+      continue;
+    }
+    marked.add(man.id);
+    const to = runTo.get(man.id)!;
+    const g = norm(v3(-to.x, 0, -to.z));
+    const gap = 1.4 - 0.5 * L;
+    movers.push(moverOf(d, 'def', v3(to.x + g.x * gap + (d.x > man.x ? 0.5 : -0.5), 0, to.z + g.z * gap), 5 * (0.9 + 0.15 * L), { contest: true, delay: 0.15 }));
+  }
+  movers.push({ ...moverOf(near, 'def', v3(ball.x, 0, ball.z), 4, { block: true }), from: at });
+  s.movers = movers;
+  s.window = null;
+  s.speed = [7, 27];
+  s.sweet = { center: 0.45, width: 0.6 };
+  s.keeper = keeperFor(L);
+  s.aimElev = 2 * DEG;
+  s.runup = 0.3;
+  const mid = mates.reduce((a, p) => add(a, scale(runTo.get(p.id)!, 1 / mates.length)), v3());
+  s.view = { from: ball, dir: norm(add(scale(norm(sub(mid, flat(ball))), 0.6), scale(toGoal, 0.4))), height: 7.5, back: 8 };
+  return toDrag(s);
+}
+
+/** The chance at the end of a move, with the same players: through on goal, or a shot through traffic. */
+export function worldShot(w: PassageWorld, seed: number, L: number): ShotSetup {
+  const c = carrierOf(w);
+  const ball = ballAt(c.x, Math.max(9, c.z));
+  const them = w.players.filter((p) => p.side === 'them');
+  const toG = norm(v3(-ball.x, 0, -ball.z));
+  // Anyone between you and goal?
+  const blocking = them.some((p) => {
+    const rel = v3(p.x - ball.x, 0, p.z - ball.z);
+    const along = rel.x * toG.x + rel.z * toG.z;
+    const off = Math.abs(rel.x * toG.z - rel.z * toG.x);
+    return along > 0 && along < Math.hypot(ball.x, ball.z) && off < 4;
+  });
+  const s = ball.z < 18 && Math.abs(ball.x) < 11 && !blocking ? oneOnOneAt(seed, L, ball) : edgeAt(seed, L, ball);
+  s.title = s.type === 'oneOnOne' ? 'ONE-ON-ONE' : ball.z > 26 ? 'LONG RANGE' : 'SHOOT!';
+  const movers: Mover[] = [];
+  const { near, at } = presser(w, ball);
+  movers.push({ ...moverOf(near, 'def', v3(ball.x, 0, ball.z), 4, { block: true }), from: at });
+  them
+    .filter((p) => p !== near)
+    .forEach((p, i) => {
+      // Back towards the line of the shot to block it.
+      const k = 0.35 + 0.2 * i;
+      movers.push(moverOf(p, 'def', v3(ball.x * (1 - k) + (i ? 1.2 : -1.2), 0, ball.z * (1 - k)), 5, { block: true }));
+    });
+  for (const p of w.players.filter((q) => q.side === 'us' && q.id !== w.carrier)) {
+    // Teammates follow it in.
+    const to = v3(p.x * 0.85, 0, Math.max(7, p.z - 2.5));
+    movers.push(moverOf(p, 'mate', to, 4));
+  }
+  s.movers = movers;
+  return toDrag(s);
+}
+
+/** After a pass is taken: everyone where the play left them, the receiver on the ball. */
+export function updateWorld(w: PassageWorld, setup: ShotSetup, rec: ShotRecord, receiverId: number, at: { x: number; z: number }): PassageWorld {
+  const nm = setup.movers.length;
+  const f = rec.frames - 1;
+  const players = w.players.map((p) => {
+    const i = setup.movers.findIndex((m) => m.id === p.id);
+    if (p.id === receiverId) return { ...p, x: at.x, z: at.z };
+    if (i < 0) return p;
+    const o = (f * nm + i) * MOVER_STRIDE;
+    return { ...p, x: rec.movers[o], z: rec.movers[o + 2] };
+  });
+  return { players, carrier: receiverId };
+}
+
+export const moveCarrier = (w: PassageWorld, x: number, z: number): PassageWorld => ({
+  ...w,
+  players: w.players.map((p) => (p.id === w.carrier ? { ...p, x, z } : p)),
+});

@@ -643,26 +643,68 @@ export function Movers() {
   const kits = useGame((s) => s.kits);
   const cast = useGame((s) => s.cast);
   const mine = useProfile((s) => s.look);
+  // Characters are cached by who they are, so in a passage the same player carries on from touch
+  // to touch (same face, same number) and nobody is rebuilt.
+  const cache = useRef(new Map<string, Rig>());
   const rigs = useMemo(
     () => {
       let k = 0;
-      return setup.movers.map((m, i) => {
-        if (m.role === 'hero') return buildCharacter(hero);
-        if (m.role === 'mate' && cast && cast.mates[k]) {
+      const kitKey = `${kits.mine.primary}/${kits.opp.primary}`;
+      const used = new Set<string>();
+      const list = setup.movers.map((m, i) => {
+        let key: string;
+        let make: () => Rig;
+        if (m.role === 'hero') {
+          key = `hero:${setup.seed}:${kickNo}`;
+          make = () => buildCharacter(hero);
+        } else if (m.id !== undefined && m.look !== undefined) {
+          const ours = m.role !== 'def';
+          key = `p${m.id}:${m.look}:${m.num}:${m.you ? 'you' : ''}:${kitKey}`;
+          make = () => {
+            const look = ours ? (m.you ? inKit(mine, kits.mine) : randomLook(m.look!, kits.mine, { number: m.num })) : randomLook(m.look!, kits.opp, { number: m.num });
+            const rig = buildCharacter(look);
+            if (m.you) rig.root.add(makeStar());
+            return rig;
+          };
+        } else if (m.role === 'mate' && cast && cast.mates[k]) {
           const p = cast.mates[k++];
-          const rig = buildCharacter(lookFor(p, mine, kits.mine));
-          if (p.you) rig.root.add(makeStar());
-          return rig;
+          key = `cast:${setup.seed}:${kickNo}:${i}`;
+          make = () => {
+            const rig = buildCharacter(lookFor(p, mine, kits.mine));
+            if (p.you) rig.root.add(makeStar());
+            return rig;
+          };
+        } else {
+          key = `gen:${setup.seed}:${kickNo}:${i}`;
+          make = () => buildCharacter(randomLook(setup.seed * 17 + i * 101, m.role === 'def' ? kits.opp : kits.mine));
         }
-        const kit = m.role === 'def' ? kits.opp : kits.mine;
-        return buildCharacter(randomLook(setup.seed * 17 + i * 101, kit));
+        used.add(key);
+        let rig = cache.current.get(key);
+        if (!rig) {
+          rig = make();
+          cache.current.set(key, rig);
+        }
+        return rig;
       });
+      // Let go of anyone who's left the pitch.
+      for (const [key, rig] of cache.current)
+        if (!used.has(key)) {
+          disposeRig(rig);
+          cache.current.delete(key);
+        }
+      return list;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [kickNo, setup, hero, kits, cast, mine],
   );
   const blobs = useMemo(() => rigs.map(() => makeBlob(1)), [rigs]);
-  useEffect(() => () => rigs.forEach(disposeRig), [rigs]);
+  useEffect(
+    () => () => {
+      for (const rig of cache.current.values()) disposeRig(rig);
+      cache.current.clear();
+    },
+    [],
+  );
   const frame = useMemo(() => new Array(MOVER_STRIDE).fill(0), []);
 
   useFrame(() => {
@@ -691,6 +733,18 @@ export function Movers() {
         z = p.z;
         face = p.face;
         running = p.running;
+        // During the carry after a pass: glide from where the last touch left him.
+        const g = live.dribbleFrom && live.glideFrom && m.id !== undefined ? live.glideFrom.get(m.id) : undefined;
+        if (g) {
+          const k = Math.min(1, live.dribbleT / DRIBBLE);
+          const e = k * k * (3 - 2 * k);
+          if (Math.hypot(p.x - g.x, p.z - g.z) > 0.15 && k < 1) {
+            face = Math.atan2(p.x - g.x, p.z - g.z);
+            running = true;
+          }
+          x = g.x + (p.x - g.x) * e;
+          z = g.z + (p.z - g.z) * e;
+        }
       } else {
         // Interpolate the recorded track.
         const f = Math.max(0, Math.min(rec.frames - 1, t * rec.fps));
@@ -730,7 +784,7 @@ export function Movers() {
   return (
     <group>
       {rigs.map((r, i) => (
-        <group key={i}>
+        <group key={r.root.uuid}>
           <primitive object={r.root} />
           <primitive object={blobs[i]} />
         </group>
@@ -783,7 +837,8 @@ export function RunArrows() {
     let k = 0;
     for (const m of setup.movers) {
       if (m.role !== 'mate') continue;
-      const you = !!cast?.mates[k++]?.you;
+      const castYou = !!cast?.mates[k++]?.you;
+      const you = m.you ?? castYou;
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(27), 3));
       const mat = new THREE.MeshBasicMaterial({ color: you ? '#ffd400' : '#ffffff', transparent: true, opacity: you ? 0.85 : 0.6, depthWrite: false, side: THREE.DoubleSide });

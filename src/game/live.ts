@@ -37,6 +37,8 @@ export const live = {
   // After receiving a pass, your man carries it a few metres before you get control.
   dribbleFrom: null as { x: number; z: number } | null,
   dribbleT: 0,
+  // ...and the rest of the players glide from where they were to their spots for the next touch.
+  glideFrom: null as Map<number, { x: number; z: number }> | null,
 };
 
 export const RUNUP = 0.85;

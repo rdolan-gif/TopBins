@@ -6,7 +6,7 @@ import { MAX_TIER } from '../sim/clubs';
 import { nextFixture } from '../sim/season';
 import { useCareer } from './career';
 import type { Offer } from '../sim/contracts';
-import { firstStep, isMove, makeSquad, passesFor, passStep, pickCast, Player, shotStep } from '../sim/passage';
+import { carrierOf, firstStep, isMove, makeSquad, moveCarrier, moveTitle, newWorld, passesFor, PassageWorld, pickCast, Player, updateWorld, worldShot, worldStep } from '../sim/passage';
 import { useProfile } from './profile';
 import { generateMoment, randomMomentType } from '../sim/moments';
 import { MomentType, ShotInput, ShotRecord, ShotSetup, simulateShot, solveAim, sweetSpot, Tier } from '../sim/shot';
@@ -33,7 +33,7 @@ export interface MatchState {
 }
 export type Mode = MomentType | 'mixed';
 
-/** Who's who this step: the player on the ball, and the runners (in mover order). */
+/** Who's who this step: the player on the ball, and the rest of ours on the pitch. */
 export interface Cast {
   hero: Player;
   mates: Player[];
@@ -42,15 +42,17 @@ export interface Cast {
 /** A passage of play in progress. */
 export interface Passage {
   squad: Player[];
-  carrier: number; // squad index on the ball
-  runners: number[]; // squad indices of the 'mate' movers this step
+  world: PassageWorld; // everyone on the pitch for this move, where they are now
   passes: number; // passes planned before the chance
   done: number; // passes completed so far
   yours: number; // ...of which you made
   lastPasser: number | null;
 }
 
-const castOf = (p: Passage): Cast => ({ hero: p.squad[p.carrier], mates: p.runners.map((i) => p.squad[i]) });
+const castOf = (p: Passage): Cast => ({
+  hero: p.squad[carrierOf(p.world).squad],
+  mates: p.world.players.filter((q) => q.side === 'us' && q.id !== p.world.carrier).map((q) => p.squad[q.squad]),
+});
 const contactFor = (type: MomentType) => (type === 'corner' ? { x: 0.5, y: -0.1 } : type === 'header' || type === 'pass' ? { x: 0, y: 0 } : { x: 0.45, y: 0 });
 
 export interface Banner {
@@ -188,6 +190,7 @@ function resetLive() {
   live.dribbleFrom = null;
   live.dribbleT = 0;
   live.pulling = false;
+  live.glideFrom = null;
   live.aimT = 0;
   live.tapT = -1;
 }
@@ -470,13 +473,17 @@ export const useGame = create<GameState>((set, get) => {
       if (isMove(m.start)) {
         const squad = makeSquad(m.seed, you);
         const c = (m.seed >>> 3) % 5; // 0: you start on the ball
-        const n = passes === 1 ? 2 : 3;
-        passage = { squad, carrier: c, runners: pickCast(m.seed, squad, c, n), passes, done: 0, yours: 0, lastPasser: null };
+        // One set of players for the whole move: you, three teammates, three of theirs.
+        const world = newWorld(m.start, m.seed, squad, c, pickCast(m.seed, squad, c, 3));
+        passage = { squad, world, passes, done: 0, yours: 0, lastPasser: null };
         cast = castOf(passage);
       } else {
         cast = { hero: m.mate ? { ...m.mate, you: false } : { name: 'You', number: you, seed: 0, you: true }, mates: [] };
       }
-      const setup = withStats(firstStep(m.start, m.seed, L, passes), cast.hero.you);
+      const setup = withStats(
+        passage ? worldStep(passage.world, m.seed, L, passes === 1, moveTitle(m.start)) : firstStep(m.start, m.seed, L, passes),
+        cast.hero.you,
+      );
       resetLive();
       live.netHits.length = 0;
       set({
@@ -501,32 +508,33 @@ export const useGame = create<GameState>((set, get) => {
       const p = s.passage;
       const r = s.record?.result;
       if (!s.match || !p || !r?.received) return;
-      // Whoever took it is on the ball now.
-      const k = s.setup.movers.slice(0, r.contactBy + 1).filter((m) => m.role === 'mate').length - 1;
-      const receiver = p.runners[k];
+      // Whoever took it is on the ball now; everyone else is where the play left them.
+      const receiverId = s.setup.movers[r.contactBy]?.id ?? -1;
+      if (receiverId < 0) return;
       const done = p.done + 1;
       const seed = s.seed * 7 + 13 * done;
       const L = s.match.plan.level;
-      // He takes it in his stride and carries it a few metres towards goal (less with someone close).
       const at = { x: r.received.x, z: r.received.z };
+      let world = updateWorld(p.world, s.setup, s.record!, receiverId, at);
+      // He takes it in his stride and carries it a few metres towards goal (less with someone close).
       const toward = { x: -at.x * 0.35, z: -at.z };
       const tl = Math.hypot(toward.x, toward.z) || 1;
       let room = 3.5;
-      for (const m of s.setup.movers) if (m.role === 'def') room = Math.min(room, Math.max(0.5, Math.hypot(m.to.x - at.x, m.to.z - at.z) - 1.5));
+      for (const q of world.players) if (q.side === 'them') room = Math.min(room, Math.max(0.5, Math.hypot(q.x - at.x, q.z - at.z) - 1.5));
       const carry = { x: at.x + (toward.x / tl) * room, z: Math.max(8, at.z + (toward.z / tl) * room) };
-      let setup: ShotSetup;
-      let runners: number[] = [];
-      if (done >= p.passes) setup = withStats(shotStep(seed, L, carry), receiver === 0);
-      else {
-        const left = p.passes - done;
-        runners = pickCast(seed, p.squad, receiver, left === 1 ? 2 : 3);
-        setup = withStats(passStep(seed, L, { x: carry.x, y: s.setup.ball.y, z: carry.z }, runners.length, left === 1, 'PASS!'), receiver === 0);
-      }
-      const passage: Passage = { ...p, carrier: receiver, runners, done, yours: p.yours + (p.carrier === 0 ? 1 : 0), lastPasser: p.carrier };
+      // Everyone glides from here to their spots for the next touch while he carries it.
+      const glide = new Map(world.players.map((q) => [q.id, { x: q.x, z: q.z }]));
+      world = moveCarrier(world, carry.x, carry.z);
+      const mine = carrierOf(world).squad === 0;
+      const setup =
+        done >= p.passes ? withStats(worldShot(world, seed, L), mine) : withStats(worldStep(world, seed, L, p.passes - done === 1, 'PASS!'), mine);
+      const passer = carrierOf(p.world).squad;
+      const passage: Passage = { ...p, world, done, yours: p.yours + (passer === 0 ? 1 : 0), lastPasser: passer };
       resetLive();
       live.netHits.length = 0;
       live.dribbleFrom = at;
       live.dribbleT = 0;
+      live.glideFrom = glide;
       set({
         cast: castOf(passage),
         passage,

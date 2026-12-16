@@ -46,13 +46,13 @@ for (let mv = 0; mv < nMoves; mv++) {
       if (st.receive === 'control') {
         // Pass to a runner, preferring you if you're making a run.
         const mates = st.movers.filter((m) => m.role === 'mate');
-        const youK = s.cast.mates.findIndex((p) => p.you);
-        const m = mates[youK >= 0 ? youK : 0];
+        const m = mates.find((x) => x.you) ?? mates[0];
+        const youK = m.you ? 0 : -1;
         const d = Math.hypot(m.to.x - st.ball.x, m.to.z - st.ball.z);
         const power = Math.min(1, Math.max(0, (9 + d * 0.35 - st.speed[0]) / (st.speed[1] - st.speed[0])));
         s.releaseAim(yawTo(m.to.x, m.to.z), power);
         useGame.getState().strike(useGame.getState().sweet);
-        return { kind: 'pass', to: youK >= 0 ? 'YOU' : s.cast.mates[youK >= 0 ? youK : 0].name, from: s.cast.hero.name };
+        return { kind: 'pass', to: youK >= 0 ? 'YOU' : `#${m.num}`, from: s.cast.hero.name, ids: st.movers.map((x) => x.id).join(',') };
       }
       s.releaseAim(yawTo(st.ball.x > 0 ? -2.4 : 2.4, 0), 0.75);
       useGame.getState().strike(useGame.getState().sweet);
