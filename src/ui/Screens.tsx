@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { audio } from '../game/audio';
 import type { TeamKit } from '../game/look';
 import { CelebrationChoice, useProfile } from '../game/profile';
+import { useCareer } from '../game/career';
 import { useGame } from '../game/store';
+import { overall, STAT_KEYS, STAT_NAMES, STAT_SHORT, Stats } from '../sim/player';
+import { fate, LEAGUE_NAMES, nextFixture, nextTier, ordinal, position, Season, seasonOver, table, zone } from '../sim/season';
+import { clubDef } from '../sim/match';
 import { completed, MatchPlan, matchRating, Outcome, scoreAt } from '../sim/match';
 import { isMove, START_NAMES } from '../sim/passage';
 import { CELEBRATIONS } from '../scene/Celebration';
@@ -11,7 +15,7 @@ import { Crest } from './Crest';
 // The match wrapper around the moments: home, pre-match, the ticker between your moments,
 // and full time with your rating.
 
-export const LEAGUES = ['Sunday League', 'Non-League', 'League Two', 'Championship', 'Top Flight'];
+export const LEAGUES = LEAGUE_NAMES;
 
 /** A little shirt in club colours. */
 export function Shirt({ kit, size = 54, number }: { kit: TeamKit; size?: number; number?: number }) {
@@ -59,11 +63,30 @@ export function Shirt({ kit, size = 54, number }: { kit: TeamKit; size?: number;
   );
 }
 
+/** Your four stats as little bars. */
+export function StatBars({ stats, compact = false }: { stats: Stats; compact?: boolean }) {
+  return (
+    <div className={`stat-bars ${compact ? 'compact' : ''}`}>
+      {STAT_KEYS.map((k) => (
+        <div key={k} className="stat">
+          <span className="stat-k">{compact ? STAT_SHORT[k] : STAT_NAMES[k]}</span>
+          <span className="stat-track">
+            <span className="stat-fill" style={{ width: `${stats[k]}%` }} />
+          </span>
+          <span className="stat-v">{Math.floor(stats[k])}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Home() {
   const club = useGame((s) => s.club);
-  const league = useGame((s) => s.league);
-  const best = useGame((s) => s.best);
+  const career = useCareer();
   const st = useGame.getState();
+  const season = career.season;
+  const fx = nextFixture(season);
+  const played = season.round;
   return (
     <div className="screen home">
       <div className="logo">
@@ -72,25 +95,161 @@ function Home() {
         BINS
       </div>
       <div className="club-card">
-        <Crest club={club} size={48} />
-        <Shirt kit={club.kit} size={56} number={useProfile.getState().look.kit.number} />
+        <Crest club={club} size={44} />
+        <Shirt kit={club.kit} size={50} number={useProfile.getState().look.kit.number} />
         <div>
           <div className="club-name">{club.name}</div>
           <div className="club-sub">
-            {LEAGUES[league - 1]} · best streak {best}
+            {LEAGUE_NAMES[season.tier - 1]} · {played ? ordinal(position(season)) : `Season ${season.year}`}
+          </div>
+          <div className="club-sub next">
+            {fx ? `Next: ${fx.home ? 'v' : '@'} ${fx.opp} · ${fx.round + 1}/${season.rounds.length}` : 'Season over'}
           </div>
         </div>
       </div>
+      <div className="me-card" onClick={() => st.showScreen('table')}>
+        <div className="me-age">
+          <b>{career.age}</b>
+          <span>yrs</span>
+          <b className="ovr">{overall(career.stats)}</b>
+          <span>OVR</span>
+        </div>
+        <StatBars stats={career.stats} compact />
+      </div>
       <div className="menu">
         <button className="btn go big" onClick={() => (audio.unlock(), st.newMatch())}>
-          Play match ▸
+          {fx ? 'Play match ▸' : 'Season review ▸'}
         </button>
-        <button className="btn ghost big" onClick={() => (audio.unlock(), st.startPractice())}>
-          Practice
-        </button>
+        <div className="menu-row">
+          <button className="btn ghost" onClick={() => st.showScreen('table')}>
+            Table
+          </button>
+          <button className="btn ghost" onClick={() => (audio.unlock(), st.startPractice())}>
+            Practice
+          </button>
+        </div>
         <a className="btn alt big" href="#locker">
           Locker room
         </a>
+      </div>
+    </div>
+  );
+}
+
+/** The league table: zones, your club highlighted. `around`: only the rows near you. */
+function LeagueTable({ season, highlight }: { season: Season; highlight?: string }) {
+  const rows = table(season);
+  return (
+    <table className="league">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th className="name">Club</th>
+          <th>P</th>
+          <th>GD</th>
+          <th>Pts</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => {
+          const d = clubDef(r.name);
+          return (
+            <tr key={r.name} className={`${zone(season, i + 1)} ${r.club === 0 ? 'you' : ''} ${r.name === highlight ? 'opp' : ''}`}>
+              <td>{i + 1}</td>
+              <td className="name">
+                <Crest club={{ name: r.name, crest: d.crest, colours: [d.primary, d.secondary] }} size={16} />
+                <span>{r.name}</span>
+              </td>
+              <td>{r.p}</td>
+              <td>{r.gf - r.ga > 0 ? `+${r.gf - r.ga}` : r.gf - r.ga}</td>
+              <td className="pts">{r.pts}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function TableScreen() {
+  const career = useCareer();
+  const st = useGame.getState();
+  const season = career.season;
+  const log = career.log;
+  const avg = log.length ? (log.reduce((a, m) => a + m.rating, 0) / log.length).toFixed(1) : '–';
+  return (
+    <div className="screen panel-screen">
+      <div className="panel">
+        <div className="eyebrow">
+          {LEAGUE_NAMES[season.tier - 1]} · Season {season.year} · Matchday {Math.min(season.round, season.rounds.length)}/{season.rounds.length}
+        </div>
+        <LeagueTable season={season} />
+        <div className="legend">
+          <span className="up">{season.tier < 5 ? 'Promotion' : 'Champions'}</span>
+          {season.tier > 1 && <span className="down">Relegation</span>}
+        </div>
+        <h3>
+          You · age {career.age} · overall {overall(career.stats)}
+        </h3>
+        <StatBars stats={career.stats} />
+        <div className="stat-line season-line">
+          {log.length} played · {log.reduce((a, m) => a + m.goals, 0)} goals · {log.reduce((a, m) => a + m.assists, 0)} assists · avg rating {avg}
+        </div>
+        <div className="row-actions">
+          <button className="btn ghost" onClick={() => st.goHome()}>
+            Back
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const FATE_TEXT = { champions: 'CHAMPIONS!', promoted: 'PROMOTED!', relegated: 'RELEGATED', stayed: 'SEASON OVER' } as const;
+
+function SeasonEnd() {
+  const career = useCareer();
+  const st = useGame.getState();
+  const season = career.season;
+  const f = fate(season);
+  const pos = position(season);
+  const log = career.log;
+  const next = nextTier(season);
+  const avg = log.length ? (log.reduce((a, m) => a + m.rating, 0) / log.length).toFixed(1) : '–';
+  useEffect(() => {
+    if (f === 'promoted' || f === 'champions') audio.roar(0.8);
+    else if (f === 'relegated') audio.groan(0.8);
+  }, [f]);
+  return (
+    <div className="screen panel-screen">
+      <div className="panel">
+        <div className="eyebrow">
+          Season {season.year} · {LEAGUE_NAMES[season.tier - 1]}
+        </div>
+        <div className={`fate ${f}`}>{FATE_TEXT[f]}</div>
+        <p className="blurb center">
+          {career.club} finished <b>{ordinal(pos)}</b>.{' '}
+          {next !== season.tier ? (
+            <>
+              Next season: <b>{LEAGUE_NAMES[next - 1]}</b>.
+            </>
+          ) : (
+            <>Another season in the {LEAGUE_NAMES[season.tier - 1]}.</>
+          )}
+        </p>
+        <LeagueTable season={season} />
+        <h3>Your season</h3>
+        <div className="stat-line season-line">
+          {log.length} played · {log.reduce((a, m) => a + m.goals, 0)} goals · {log.reduce((a, m) => a + m.assists, 0)} assists · avg rating {avg}
+        </div>
+        <p className="blurb center">
+          Happy birthday: you turn <b>{career.age + 1}</b>.
+        </p>
+        <div className="row-actions">
+          <button className="btn go" onClick={() => (audio.unlock(), st.nextSeason())}>
+            Start season {season.year + 1} ▸
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -119,15 +278,31 @@ function Fixture({ compact = false }: { compact?: boolean }) {
   );
 }
 
+/** Where both sides stand going into the game. */
+function FixtureContext({ opp }: { opp: string }) {
+  const season = useCareer((s) => s.season);
+  if (season.round === 0) return <div className="context">Matchday 1 of {season.rounds.length} · first game of the season</div>;
+  const rows = table(season);
+  const you = rows.findIndex((r) => r.club === 0) + 1;
+  const them = rows.findIndex((r) => r.name === opp) + 1;
+  return (
+    <div className="context">
+      Matchday {season.round + 1} of {season.rounds.length} · you're {ordinal(you)}, they're {ordinal(them)}
+    </div>
+  );
+}
+
 function Prematch() {
-  const league = useGame((s) => s.league);
+  const league = useCareer((s) => s.season.tier);
   const celebration = useProfile((s) => s.celebration);
   const match = useGame((s) => s.match)!;
   const st = useGame.getState();
   return (
     <div className="screen panel-screen">
       <div className="panel">
-        <div className="eyebrow">{LEAGUES[league - 1]} · {match.plan.youAreHome ? 'Home' : 'Away'}</div>
+        <div className="eyebrow">
+          {LEAGUES[league - 1]} · {match.plan.youAreHome ? 'Home' : 'Away'}
+        </div>
         <Fixture />
         <div className="objective">
           <div className="obj-big">
@@ -145,27 +320,7 @@ function Prematch() {
         <p className="blurb">
           {match.plan.opp.name} will score {match.plan.oppGoals.length === 1 ? 'once' : `${match.plan.oppGoals.length} times`}. Every attack you finish is a goal for us. You control the whole move: swipe passes between teammates, then shoot. You're the one with the ★.
         </p>
-        <h3>League level</h3>
-        <div className="opt-row">
-          {LEAGUES.map((name, i) => (
-            <button
-              key={name}
-              className={`chip ${league === i + 1 ? 'on' : ''}`}
-              aria-pressed={league === i + 1}
-              onClick={() => {
-                useGame.setState({ league: i + 1 });
-                try {
-                  localStorage.setItem('topbins.league', String(i + 1));
-                } catch {
-                  /* ignore */
-                }
-                st.newMatch();
-              }}
-            >
-              {i + 1}
-            </button>
-          ))}
-        </div>
+        <FixtureContext opp={match.plan.opp.name} />
         <h3>Goal celebration</h3>
         <div className="opt-row">
           {[{ id: 'random', name: 'Surprise me' }, ...CELEBRATIONS].map((c) => (
@@ -202,9 +357,7 @@ export function Pips({ plan, outcomes, idx }: { plan: MatchPlan; outcomes: Outco
           </span>
         );
       })}
-      <span className="pip-k">
-        {done}/{plan.toWin} to win
-      </span>
+      <span className="pip-k">{done >= plan.toWin ? 'target hit' : `${done}/${plan.toWin} to win`}</span>
     </div>
   );
 }
@@ -295,6 +448,26 @@ function Interlude() {
   );
 }
 
+const seasonOverNow = () => seasonOver(useCareer.getState().season);
+
+/** What you learned from the game, and where it leaves you in the table. */
+function Gains({ gains }: { gains: Partial<Stats> | null }) {
+  const season = useCareer((s) => s.season);
+  const keys = gains ? (Object.keys(gains) as (keyof Stats)[]) : [];
+  return (
+    <div className="gains">
+      <span className="pos">
+        {ordinal(position(season))} in {LEAGUE_NAMES[season.tier - 1]}
+      </span>
+      {keys.map((k) => (
+        <span key={k} className="gain">
+          +{gains![k]} {STAT_NAMES[k]}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function Fulltime() {
   const match = useGame((s) => s.match)!;
   const st = useGame.getState();
@@ -340,12 +513,13 @@ function Fulltime() {
               </li>
             ))}
         </ul>
+        <Gains gains={match.gains} />
         <div className="row-actions">
-          <button className="btn ghost" onClick={() => st.goHome()}>
-            Home
+          <button className="btn ghost" onClick={() => st.showScreen('table')}>
+            Table
           </button>
           <button className="btn go" onClick={() => st.newMatch()}>
-            Next match ▸
+            {seasonOverNow() ? 'Season review ▸' : 'Next match ▸'}
           </button>
         </div>
       </div>
@@ -359,6 +533,8 @@ export function Screens() {
   if (screen === 'prematch') return <Prematch />;
   if (screen === 'interlude') return <Interlude />;
   if (screen === 'fulltime') return <Fulltime />;
+  if (screen === 'table') return <TableScreen />;
+  if (screen === 'seasonEnd') return <SeasonEnd />;
   return null;
 }
 

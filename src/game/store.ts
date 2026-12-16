@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import { DEG } from '../sim/math';
-import { Club, generateClub, MatchPlan, Outcome, planMatch } from '../sim/match';
+import { Club, clubDef, makeClub, MatchPlan, matchRating, Outcome, planMatch, scoreAt } from '../sim/match';
+import { applyStats, Stats } from '../sim/player';
+import { nextFixture } from '../sim/season';
+import { useCareer } from './career';
 import { firstStep, isMove, makeSquad, passesFor, passStep, pickCast, Player, shotStep } from '../sim/passage';
 import { useProfile } from './profile';
 import { generateMoment, randomMomentType } from '../sim/moments';
@@ -9,7 +12,7 @@ import { live } from './live';
 import { TEAM_KITS, TeamKit } from './look';
 
 export type Phase = 'aim' | 'power' | 'runup' | 'cross' | 'flight' | 'result' | 'celebrate' | 'replay' | 'summary';
-export type Screen = 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime';
+export type Screen = 'home' | 'prematch' | 'interlude' | 'play' | 'fulltime' | 'table' | 'seasonEnd';
 
 export interface Kits {
   mine: TeamKit;
@@ -22,6 +25,7 @@ export interface MatchState {
   idx: number; // next / current moment
   outcomes: Outcome[];
   shownMinute: number; // how far the ticker has run
+  gains: Partial<Stats> | null; // stat gains from this match, once it's recorded
 }
 export type Mode = MomentType | 'mixed';
 
@@ -97,6 +101,8 @@ interface GameState {
   goHome: () => void;
   startPractice: () => void;
   newMatch: () => void;
+  showScreen: (screen: Screen) => void;
+  nextSeason: () => void;
   kickOff: () => void;
   playMoment: () => void;
   nextStep: () => void;
@@ -170,12 +176,13 @@ const firstSeed = newSeed();
 
 const PRACTICE_KITS: Kits = { mine: TEAM_KITS.home, opp: TEAM_KITS.away, oppKeeper: TEAM_KITS.keeper };
 
-/** Your club: generated once, kept on this device, at your current league level. */
-function loadClub(league: number): Club {
-  const seed = loadNum('topbins.clubSeed', 0) || ((Math.random() * 1e9) | 0);
-  saveVal('topbins.clubSeed', seed);
-  return generateClub(seed, league);
+/** Your club, as the career has it: its kit, at the level you're playing this season. */
+function careerClub(): Club {
+  const c = useCareer.getState();
+  return makeClub(clubDef(c.club), c.season.tier);
 }
+/** Your stats on a kick you're taking (teammates play as they are). */
+const withStats = (setup: ShotSetup, you: boolean) => (you ? applyStats(setup, useCareer.getState().stats) : setup);
 
 export const useGame = create<GameState>((set, get) => {
   const input = (extra: Partial<ShotInput> = {}): ShotInput => {
@@ -185,7 +192,7 @@ export const useGame = create<GameState>((set, get) => {
   return {
     ...freshKick(firstSeed, 0, loadMode(), loadNum('topbins.league', 1)),
     screen: 'home',
-    club: loadClub(loadNum('topbins.league', 1)),
+    club: careerClub(),
     match: null,
     kits: PRACTICE_KITS,
     mode: loadMode(),
@@ -376,15 +383,26 @@ export const useGame = create<GameState>((set, get) => {
       set({ screen: 'play', match: null, cast: null, passage: null, kits: PRACTICE_KITS, ...freshKick(newSeed(), s.streak, s.mode, s.league), kickNo: s.kickNo + 1 });
     },
     newMatch: () => {
-      const s = get();
-      const club = s.club.tier === s.league ? s.club : loadClub(s.league);
-      const plan = planMatch(newSeed(), club);
+      const club = careerClub();
+      const fx = nextFixture(useCareer.getState().season);
+      if (!fx) {
+        set({ club, screen: 'seasonEnd', match: null });
+        return;
+      }
+      const opp = makeClub(clubDef(fx.opp), club.tier, club);
+      const plan = planMatch(newSeed(), club, opp, fx.home);
       set({
         club,
         screen: 'prematch',
-        match: { plan, idx: 0, outcomes: [], shownMinute: 0 },
+        match: { plan, idx: 0, outcomes: [], shownMinute: 0, gains: null },
         kits: { mine: club.kit, opp: plan.opp.kit, oppKeeper: plan.opp.keeperKit },
       });
+    },
+    showScreen: (screen) => set({ screen, match: null }),
+    nextSeason: () => {
+      useCareer.getState().startNextSeason();
+      const club = careerClub();
+      set({ club, league: club.tier, screen: 'home', match: null });
     },
     kickOff: () => set({ screen: 'interlude' }),
     playMoment: () => {
@@ -405,7 +423,7 @@ export const useGame = create<GameState>((set, get) => {
       } else {
         cast = { hero: m.mate ? { ...m.mate, you: false } : { name: 'You', number: you, seed: 0, you: true }, mates: [] };
       }
-      const setup = firstStep(m.start, m.seed, L, passes);
+      const setup = withStats(firstStep(m.start, m.seed, L, passes), cast.hero.you);
       resetLive();
       live.netHits.length = 0;
       set({
@@ -438,11 +456,11 @@ export const useGame = create<GameState>((set, get) => {
       const L = s.match.plan.level;
       let setup: ShotSetup;
       let runners: number[] = [];
-      if (done >= p.passes) setup = shotStep(seed, L, r.received);
+      if (done >= p.passes) setup = withStats(shotStep(seed, L, r.received), receiver === 0);
       else {
         const left = p.passes - done;
         runners = pickCast(seed, p.squad, receiver, left === 1 ? 2 : 3);
-        setup = passStep(seed, L, { x: r.received.x, y: s.setup.ball.y, z: r.received.z }, runners.length, left === 1, 'PASS!');
+        setup = withStats(passStep(seed, L, { x: r.received.x, y: s.setup.ball.y, z: r.received.z }, runners.length, left === 1, 'PASS!'), receiver === 0);
       }
       const passage: Passage = { ...p, carrier: receiver, runners, done, yours: p.yours + (p.carrier === 0 ? 1 : 0), lastPasser: p.carrier };
       resetLive();
@@ -469,7 +487,21 @@ export const useGame = create<GameState>((set, get) => {
       resetLive();
       const idx = s.match.idx + 1;
       const done = idx >= s.match.plan.moments.length;
-      set({ match: { ...s.match, idx }, screen: done ? 'fulltime' : 'interlude', phase: 'aim', record: null, banner: null });
+      let gains = s.match.gains;
+      if (done && !gains) {
+        // Full time: the result goes into the season and you learn from the game.
+        const { plan, outcomes } = s.match;
+        const rating = matchRating(plan, outcomes);
+        const end = scoreAt(plan, outcomes, 90).score;
+        gains = useCareer.getState().recordMatch([end.you, end.opp], rating.rating, {
+          goals: rating.goals,
+          assists: rating.assists,
+          onTarget: rating.onTarget,
+          passes: outcomes.reduce((a, o) => a + o.passes, 0),
+          rating: rating.rating,
+        });
+      }
+      set({ match: { ...s.match, idx, gains }, screen: done ? 'fulltime' : 'interlude', phase: 'aim', record: null, banner: null });
     },
     celebrate: () => {
       live.celebT = 0;

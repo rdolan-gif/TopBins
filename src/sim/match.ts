@@ -45,12 +45,8 @@ export function clubsInTier(tier: number) {
   return CLUBS[Math.max(1, Math.min(5, tier))];
 }
 
-/** Pick a club from the tier by seed. Opponents avoid you and change strip if the kits clash. */
-export function generateClub(seed: number, tier: number, avoid?: Club): Club {
-  const r = rng(seed * 2246822519 + 3);
-  const list = clubsInTier(tier);
-  let d = list[Math.floor(r() * list.length)];
-  for (let i = 0; i < 20 && avoid && d.name === avoid.name; i++) d = list[Math.floor(r() * list.length)];
+/** A club as it lines up against `avoid`: home kit, or a change strip if the kits clash. */
+export function makeClub(d: ClubDef, tier: number, avoid?: Club): Club {
   let kit = homeKit(d);
   if (avoid && kitsClash(kit, avoid.kit)) {
     kit = awayKit(d);
@@ -62,6 +58,24 @@ export function generateClub(seed: number, tier: number, avoid?: Club): Club {
   const gk = ['#c6ff00', '#ff7a00', '#9b5cff', '#00c2a8', '#ff3d6e'].find((c) => colourDist(c, kit.primary) > 90 && (!avoid || colourDist(c, avoid.kit.primary) > 90)) ?? '#c6ff00';
   const keeperKit: TeamKit = { pattern: 'band', primary: gk, secondary: '#1d1d3a', shorts: '#1d1d3a', socks: gk, sockBand: '#1d1d3a', numberColor: '#1d1d3a' };
   return { name: d.name, short: d.short, kit, keeperKit, crest: d.crest, colours: [d.primary, d.secondary], strength: d.strength, tier };
+}
+
+/** Any club by name, from whichever tier lists it. */
+export function clubDef(name: string): ClubDef {
+  for (let t = 1; t <= 5; t++) {
+    const d = CLUBS[t].find((c) => c.name === name);
+    if (d) return d;
+  }
+  return CLUBS[1][0];
+}
+
+/** Pick a club from the tier by seed. Opponents avoid you and change strip if the kits clash. */
+export function generateClub(seed: number, tier: number, avoid?: Club): Club {
+  const r = rng(seed * 2246822519 + 3);
+  const list = clubsInTier(tier);
+  let d = list[Math.floor(r() * list.length)];
+  for (let i = 0; i < 20 && avoid && d.name === avoid.name; i++) d = list[Math.floor(r() * list.length)];
+  return makeClub(d, tier, avoid);
 }
 
 // ---------------------------------------------------------------------------
@@ -104,10 +118,12 @@ export function momentCount(you: Club, opp: Club) {
   return d < -0.12 ? 2 : d < 0.08 ? 3 : 4;
 }
 
-export function planMatch(seed: number, you: Club, oppSeed = seed + 1): MatchPlan {
+/** Plan a match. `opp` / `home`: a fixture from the season (otherwise a random opponent). */
+export function planMatch(seed: number, you: Club, opp?: Club, home?: boolean): MatchPlan {
   const r = rng(seed * 97 + 11);
-  const opp = generateClub(oppSeed, you.tier, you);
-  const youAreHome = r() < 0.5;
+  opp = opp ?? generateClub(seed + 1, you.tier, you);
+  const coin = r() < 0.5;
+  const youAreHome = home ?? coin;
   const n = momentCount(you, opp);
   const nOpp = Math.max(1, n - 2);
   const minutes = new Set<number>();

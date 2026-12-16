@@ -1,0 +1,150 @@
+import { create } from 'zustand';
+import { generateClub } from '../sim/match';
+import { MatchContribution, matchGrowth, muscleFor, seasonGrowth, START_AGE, START_STATS, Stats } from '../sim/player';
+import { fate, Fate, newSeason, nextTier, playRound, position, Season, seasonOver } from '../sim/season';
+import { useProfile } from './profile';
+
+// Your career, autosaved on this device: club, age, stats, this season and past ones.
+// One career at a time (DESIGN.md section 1).
+
+const KEY = 'topbins.career.v1';
+
+export interface MatchLog {
+  round: number;
+  opp: string;
+  home: boolean;
+  score: [number, number]; // yours, theirs
+  rating: number;
+  goals: number;
+  assists: number;
+}
+
+export interface SeasonSummary {
+  year: number;
+  tier: number;
+  club: string;
+  pos: number;
+  fate: Fate;
+  played: number;
+  goals: number;
+  assists: number;
+  avgRating: number;
+}
+
+export interface CareerData {
+  v: 1;
+  club: string;
+  age: number;
+  stats: Stats;
+  season: Season;
+  log: MatchLog[]; // this season
+  history: SeasonSummary[];
+}
+
+interface Career extends CareerData {
+  /** After full time: your result into the table, the round simulated, stats grown. Returns the gains. */
+  recordMatch: (score: [number, number], rating: number, c: MatchContribution) => Partial<Stats>;
+  /** Birthday, promotion or relegation, and a fresh fixture list. */
+  startNextSeason: () => void;
+  newCareer: () => void;
+}
+
+const newSeed = () => (Math.random() * 2 ** 31) | 0;
+
+function fresh(keepClub = true): CareerData {
+  // Keep the club this device already had if there is one (from before careers existed).
+  let seed = 0;
+  try {
+    if (keepClub) seed = Number(localStorage.getItem('topbins.clubSeed')) || 0;
+  } catch {
+    /* private mode */
+  }
+  const club = generateClub(seed || newSeed(), 1).name;
+  return { v: 1, club, age: START_AGE, stats: { ...START_STATS }, season: newSeason(club, 1, 1, newSeed()), log: [], history: [] };
+}
+
+function load(): CareerData {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const d = JSON.parse(raw) as CareerData;
+      if (d.v === 1 && d.season?.rounds) return d;
+    }
+  } catch {
+    /* fall through */
+  }
+  return fresh();
+}
+
+function save(d: CareerData) {
+  try {
+    const { v, club, age, stats, season, log, history } = d;
+    localStorage.setItem(KEY, JSON.stringify({ v, club, age, stats, season, log, history }));
+  } catch {
+    /* private mode: this session only */
+  }
+}
+
+/** Your character model ages and fills out with the career (not saved in the look itself). */
+function syncBody(d: CareerData) {
+  const p = useProfile.getState();
+  useProfile.setState({ look: { ...p.look, body: { age: d.age, muscle: muscleFor(d.stats) } } });
+}
+
+export const useCareer = create<Career>((set, get) => {
+  const initial = load();
+  save(initial);
+  queueMicrotask(() => syncBody(initial));
+  const commit = (d: Partial<CareerData>) => {
+    set(d);
+    const all = get();
+    save(all);
+    syncBody(all);
+  };
+  return {
+    ...initial,
+    recordMatch: (score, rating, c) => {
+      const s = get();
+      if (seasonOver(s.season)) return {};
+      const before = s.stats;
+      const stats = matchGrowth(before, s.age, c);
+      const season = playRound(s.season, score);
+      const f = s.season.rounds[s.season.round].find((x) => x.home === 0 || x.away === 0)!;
+      const home = f.home === 0;
+      const opp = s.season.clubs[home ? f.away : f.home];
+      const log = [...s.log, { round: s.season.round, opp, home, score, rating, goals: c.goals, assists: c.assists }];
+      commit({ stats, season, log });
+      const gains: Partial<Stats> = {};
+      (Object.keys(stats) as (keyof Stats)[]).forEach((k) => {
+        const d = Math.floor(stats[k]) - Math.floor(before[k]);
+        if (d > 0) gains[k] = d;
+      });
+      return gains;
+    },
+    startNextSeason: () => {
+      const s = get();
+      if (!seasonOver(s.season)) return;
+      const played = s.log.length;
+      const summary: SeasonSummary = {
+        year: s.season.year,
+        tier: s.season.tier,
+        club: s.club,
+        pos: position(s.season),
+        fate: fate(s.season),
+        played,
+        goals: s.log.reduce((a, m) => a + m.goals, 0),
+        assists: s.log.reduce((a, m) => a + m.assists, 0),
+        avgRating: played ? Math.round((s.log.reduce((a, m) => a + m.rating, 0) / played) * 10) / 10 : 0,
+      };
+      const tier = nextTier(s.season);
+      commit({
+        age: s.age + 1,
+        stats: seasonGrowth(s.stats, s.age),
+        season: newSeason(s.club, tier, s.season.year + 1, newSeed()),
+        log: [],
+        history: [...s.history, summary],
+      });
+    },
+    newCareer: () => commit(fresh(false)),
+  };
+});

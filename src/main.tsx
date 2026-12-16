@@ -13,4 +13,5 @@ createRoot(document.getElementById('root')!).render(
 import { useGame } from './game/store';
 import { live } from './game/live';
 import { simulateShot } from './sim/shot';
-(window as unknown as { __topbins: unknown }).__topbins = { useGame, live, simulateShot };
+import { useCareer } from './game/career';
+(window as unknown as { __topbins: unknown }).__topbins = { useGame, useCareer, live, simulateShot };

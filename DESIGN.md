@@ -253,7 +253,7 @@ The clock runs between your moments with a ticker of goals. You get a **match ra
    - *Must feel great before anything else is built.*
 2. **All scenario types:** penalty, corner (taking and heading), 1-on-1, edge of the box, cutback volley, pass-to-assist. Difficulty scaling.
 3. **Player and match:** procedural characters with animations, kits, the match flow (2–4 attacks with a win/draw target: passages of play you control with swipe passes, plus set pieces), match rating, celebrations.
-4. **Career loop:** calendar, energy, training drills, XP and stats, traits, selection, contracts and transfers, ageing, season end.
+4. **Career loop:** *(started: season skeleton done: autosaved career, league seasons of 10-12 parody clubs home and away, simulated results and a live table, promotion and relegation (top 2 / bottom 2), birthdays, four stats (shooting, passing, power, composure) that grow from matches and nudge the controls)*. Still to do: calendar, energy, training drills, XP and stats, traits, selection, contracts and transfers, ageing, season end.
 5. **World:** leagues, generated clubs and players, table and fixtures, cups, the national team.
 6. **Off-pitch life:** money, shop (cars, houses, pets), partners, social events, agent, media, event cards.
 7. **Roguelike meta:** career end, career card, legacy unlocks, Hall of Fame, next-generation starts.

@@ -1396,3 +1396,210 @@ body,
 .pressure.low {
   top: calc(132px + var(--safe-top));
 }
+
+/* Career: home card, stats, league table, season end */
+.club-sub.next {
+  opacity: 0.85;
+  font-size: 12px;
+}
+.me-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--navy);
+  border: 3px solid var(--navy);
+  border-radius: 16px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.me-age {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  column-gap: 4px;
+  flex: none;
+}
+.me-age b {
+  font-family: var(--display);
+  font-size: 22px;
+  text-align: right;
+}
+.me-age span {
+  font-size: 11px;
+  font-weight: 800;
+  opacity: 0.6;
+}
+.me-age .ovr {
+  color: var(--pink);
+}
+.menu-row {
+  display: flex;
+  gap: 12px;
+}
+.menu-row .btn {
+  flex: 1;
+  height: 52px;
+  font-size: 18px;
+}
+.stat-bars {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.stat {
+  display: grid;
+  grid-template-columns: 84px 1fr 26px;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 13px;
+}
+.stat-bars.compact .stat {
+  grid-template-columns: 32px 1fr 22px;
+  font-size: 11px;
+  gap: 6px;
+}
+.stat-track {
+  height: 8px;
+  border-radius: 4px;
+  background: #e6e9f2;
+  overflow: hidden;
+}
+.stat-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--yellow), #ff9f1c);
+}
+.stat-v {
+  font-family: var(--display);
+  text-align: right;
+}
+table.league {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+table.league th {
+  font-size: 11px;
+  opacity: 0.6;
+  font-weight: 800;
+  text-align: center;
+  padding: 2px 4px;
+}
+table.league td {
+  text-align: center;
+  padding: 4px;
+  border-top: 1px solid #edf0f6;
+}
+table.league .name {
+  text-align: left;
+  width: 100%;
+}
+table.league td.name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 190px;
+}
+table.league td.name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+table.league .pts {
+  font-family: var(--display);
+}
+table.league tr.up td:first-child {
+  box-shadow: inset 4px 0 0 #2fbf71;
+}
+table.league tr.down td:first-child {
+  box-shadow: inset 4px 0 0 #ff6b81;
+}
+table.league tr.you {
+  background: var(--yellow);
+}
+table.league tr.opp {
+  background: #ffe0e7;
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  margin-top: 6px;
+  opacity: 0.75;
+}
+.legend span::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+.legend .up::before {
+  background: #2fbf71;
+}
+.legend .down::before {
+  background: #ff6b81;
+}
+.season-line {
+  text-align: center;
+  margin-top: 8px;
+}
+.context {
+  text-align: center;
+  font-weight: 800;
+  font-size: 13px;
+  margin-top: 8px;
+  opacity: 0.75;
+}
+.gains {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.gains span {
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-weight: 800;
+  font-size: 13px;
+}
+.gains .pos {
+  background: var(--navy);
+  color: #fff;
+}
+.gains .gain {
+  background: #d9f7e8;
+  color: #1d8a50;
+}
+.fate {
+  font-family: var(--display);
+  font-size: 40px;
+  text-align: center;
+  margin: 6px 0;
+  color: var(--navy);
+}
+.fate.promoted,
+.fate.champions {
+  color: #2fbf71;
+  -webkit-text-stroke: 2px var(--navy);
+}
+.fate.relegated {
+  color: #ff6b81;
+  -webkit-text-stroke: 2px var(--navy);
+}
+.blurb.center {
+  text-align: center;
+}
