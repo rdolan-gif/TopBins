@@ -240,6 +240,13 @@ The clock runs between your moments with a ticker of goals. You get a **match ra
 
 ## 9. Art direction
 
+- **Grounds by division** (built), like the locker rooms, with comedy:
+  - **Pub league: a council park.** No stands: a bald goalmouth and penalty spot, puddles, a NO BALL GAMES sign behind the goal, swings, a bench, a car park and an ice-cream van (whose chimes strike up during the odd run-up). Six spectators, Big Dave in a deckchair with a pint, a pensioner on a mobility scooter doing laps of the touchline, and every so often a dog gets on the pitch and does a lap of glory (with a bark).
+  - **League Two:** one small covered stand and a bit of open terracing, wonky floodlights (one leans), boards for local businesses (Big Kev's Tyres, Dave's Kebabs, Sandra's Nails, Gary's Vans, The Red Lion), a tea hut (PIES £3.50, BOVRIL £2), a portakabin for the club offices, a chalkboard scoreboard (SCORE? ASK DAVE) and the superfan who bangs a drum every game.
+  - **League One:** two proper stands and a terrace, a half-full crowd, and a giant yellow mascot by the goal doing keepy-ups badly.
+  - **Championship:** four stands, mostly full, and a big screen: WILL YOU MARRY ME, KAREN? / SHE SAID... MAYBE / ATTENDANCE: 14,207 (AND A DOG).
+  - **Top flight:** the full bowl, flags on the roof, and the big screen: VAR CHECK: VIBES / CORPORATE GUESTS: THE MATCH IS ON. Screens show GOAL!!! after a goal.
+  - Matches are at your division's grounds, the hub shows your club's, practice uses its level's, drills the training ground and the menus the big stadium.
 - **The ball** is styled after the Mitre Ultimax look (white, three bold swept navy fins with yellow and red accent stripes, faint panel seams), with no maker's marks.
 
 **Stylised semi-realistic characters:** a cross between chunky blocky avatars and semi-realistic sports-game players.

@@ -154,13 +154,23 @@ const BRANDS = [
   ['PARROT AIR', '#fff', '#ff3d6e'],
 ];
 
-export function adsTexture() {
+/** Lower-league boards: whoever local would pay for one. */
+export const LOCAL_BRANDS = [
+  ["BIG KEV'S TYRES", '#1d1d3a', '#ffcc00'],
+  ["DAVE'S KEBABS", '#e0201b', '#fff'],
+  ["SANDRA'S NAILS", '#ff8fab', '#1d1d3a'],
+  ['J.R. PLUMBING', '#2e7cff', '#fff'],
+  ['THE RED LION', '#fff', '#e0201b'],
+  ["GARY'S VANS", '#1b8a3a', '#fff'],
+];
+
+export function adsTexture(brands: string[][] = BRANDS) {
   const W = 2048;
   const H = 64;
   const [c, g] = canvas(W, H);
-  const n = BRANDS.length;
+  const n = brands.length;
   const bw = W / n;
-  BRANDS.forEach(([name, bg, fg], i) => {
+  brands.forEach(([name, bg, fg], i) => {
     g.fillStyle = bg;
     g.fillRect(i * bw, 0, bw, H);
     g.fillStyle = fg;

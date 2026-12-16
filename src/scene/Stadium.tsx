@@ -1,11 +1,13 @@
 import { useFrame } from '@react-three/fiber';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { live } from '../game/live';
 import { useGame } from '../game/store';
 import { TrainingGround } from './Training';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { adsTexture, fanTexture, goalBoardsTexture, PITCH, pitchTexture, toon, vertexToon } from './textures';
+import { adsTexture, fanTexture, goalBoardsTexture, LOCAL_BRANDS, PITCH, pitchTexture, toon, vertexToon } from './textures';
+import { TRAINING, useVenue } from './venue';
+import { VenueProps } from './Venues';
 
 // A compact, cheap stadium: one pitch quad, stepped stands built from a few boxes,
 // one instanced crowd (single draw call) animated in the vertex shader.
@@ -16,17 +18,52 @@ interface StandSpec {
   length: number;
   rows: number;
   seat: string;
+  roof?: boolean; // false: open terracing
+}
+
+/** How each division's ground is built (DESIGN.md "Art direction"): the pub league is a park, League
+ * Two a stand and a terrace, up to the full bowl in the top flight. */
+interface Layout {
+  stands: StandSpec[];
+  density: number; // share of places with someone in
+  ads: 'none' | 'local' | 'big';
+  lights: 'none' | 'wonky' | 'medium' | 'tall';
 }
 
 const STEP_D = 0.85;
 const STEP_H = 0.5;
 
 const STANDS: StandSpec[] = [
-  { pos: [0, 0, -7.5], rotY: Math.PI, length: 84, rows: 12, seat: '#2e7cff' }, // behind the goal
-  { pos: [-40, 0, 30], rotY: -Math.PI / 2, length: 76, rows: 10, seat: '#ff3d6e' }, // left
-  { pos: [40, 0, 30], rotY: Math.PI / 2, length: 76, rows: 10, seat: '#ff3d6e' }, // right
-  { pos: [0, 0, 70], rotY: 0, length: 84, rows: 12, seat: '#ffcc00' }, // far end
+  { pos: [0, 0, -7.5], rotY: Math.PI, length: 84, rows: 12, seat: '#2e7cff', roof: true }, // behind the goal
+  { pos: [-40, 0, 30], rotY: -Math.PI / 2, length: 76, rows: 10, seat: '#ff3d6e', roof: true }, // left
+  { pos: [40, 0, 30], rotY: Math.PI / 2, length: 76, rows: 10, seat: '#ff3d6e', roof: true }, // right
+  { pos: [0, 0, 70], rotY: 0, length: 84, rows: 12, seat: '#ffcc00', roof: true }, // far end
 ];
+
+export const LAYOUTS: Record<number, Layout> = {
+  0: { stands: [], density: 0, ads: 'none', lights: 'none' },
+  1: {
+    stands: [
+      { pos: [-39, 0, 26], rotY: -Math.PI / 2, length: 34, rows: 4, seat: '#7a1f3d', roof: true }, // the main stand
+      { pos: [0, 0, -7.5], rotY: Math.PI, length: 30, rows: 3, seat: '#9aa0a8', roof: false }, // a bit of terrace
+    ],
+    density: 0.32,
+    ads: 'local',
+    lights: 'wonky',
+  },
+  2: {
+    stands: [
+      { pos: [0, 0, -7.5], rotY: Math.PI, length: 58, rows: 6, seat: '#2e7cff', roof: true },
+      { pos: [-40, 0, 30], rotY: -Math.PI / 2, length: 56, rows: 6, seat: '#ff3d6e', roof: true },
+      { pos: [40, 0, 30], rotY: Math.PI / 2, length: 46, rows: 3, seat: '#9aa0a8', roof: false },
+    ],
+    density: 0.5,
+    ads: 'big',
+    lights: 'medium',
+  },
+  3: { stands: STANDS.map((s) => ({ ...s, rows: s.rows - 4 })), density: 0.72, ads: 'big', lights: 'tall' },
+  4: { stands: STANDS, density: 0.9, ads: 'big', lights: 'tall' },
+};
 
 function standMatrix(s: StandSpec) {
   const m = new THREE.Matrix4();
@@ -47,12 +84,12 @@ function boxAt(w: number, h: number, d: number, color: string, m: THREE.Matrix4)
 }
 
 /** Every stand (steps, back wall, roof) merged into a single mesh. */
-function Stands() {
+function Stands({ stands }: { stands: StandSpec[] }) {
   const geo = useMemo(() => {
     const parts: THREE.BufferGeometry[] = [];
     const local = new THREE.Matrix4();
     const rot = new THREE.Matrix4();
-    for (const s of STANDS) {
+    for (const s of stands) {
       const base = standMatrix(s);
       const add = (w: number, h: number, d: number, c: string, x: number, y: number, z: number, rx = 0) => {
         local.makeTranslation(x, y, z);
@@ -65,20 +102,29 @@ function Stands() {
       }
       const backH = s.rows * STEP_H + 0.6;
       const depth = s.rows * STEP_D;
+      if (s.roof === false) {
+        // Open terracing: a low back wall and crush barriers.
+        add(s.length, backH + 1.2, 0.4, '#6b7280', 0, (backH + 1.2) / 2, depth + 0.2);
+        for (let k = -2; k <= 2; k++) add(0.1, 1, 0.1, '#c9ced6', k * (s.length / 5), backH * 0.6, depth * 0.5);
+        continue;
+      }
       add(s.length, backH + 5, 0.6, '#3a4a6b', 0, backH / 2 + 2.5, depth + 0.3);
       add(s.length + 2, 0.35, depth + 3, '#d8dde8', 0, backH + 4.6, depth / 2, -0.12);
       add(s.length + 2, 0.6, 0.2, s.seat, 0, backH + 4.25, -1.2);
     }
+    if (!parts.length) return null;
     const g = mergeGeometries(parts, false)!;
     parts.forEach((p) => p.dispose());
     return g;
-  }, []);
+  }, [stands]);
+  useEffect(() => () => geo?.dispose(), [geo]);
+  if (!geo) return null;
   return <mesh geometry={geo} material={vertexToon()} />;
 }
 
 const SHIRTS = ['#ff3d6e', '#ff3d6e', '#ff3d6e', '#ffffff', '#ffffff', '#2e7cff', '#ffcc00', '#1d1d3a', '#ff8fab', '#00c2a8'];
 
-function Crowd() {
+function Crowd({ stands, density }: { stands: StandSpec[]; density: number }) {
   const { mesh, mat } = useMemo(() => {
     const geo = new THREE.PlaneGeometry(0.5, 0.75);
     geo.translate(0, 0.375, 0);
@@ -107,12 +153,12 @@ function Crowd() {
     const colors: THREE.Color[] = [];
     const tmp = new THREE.Matrix4();
     const rnd = mulberry(99);
-    for (const s of STANDS) {
+    for (const s of stands) {
       const base = standMatrix(s);
       const perRow = Math.floor(s.length / 0.55);
       for (let r = 0; r < s.rows; r++) {
         for (let i = 0; i < perRow; i++) {
-          if (rnd() < 0.12) continue; // empty seats
+          if (rnd() > density) continue; // empty seats
           const x = -s.length / 2 + (i + 0.5) * 0.55 + (rnd() - 0.5) * 0.12;
           const y = (r + 1) * STEP_H + 0.6;
           const z = r * STEP_D + 0.35 + (rnd() - 0.5) * 0.1;
@@ -133,7 +179,13 @@ function Crowd() {
     mesh.instanceMatrix.needsUpdate = true;
     mesh.frustumCulled = false;
     return { mesh, mat };
-  }, []);
+  }, [stands, density]);
+  useEffect(
+    () => () => {
+      mesh.dispose();
+    },
+    [mesh],
+  );
 
   useFrame(() => {
     const u = (mat.userData as { u: { uTime: { value: number }; uExcite: { value: number } } }).u;
@@ -154,8 +206,8 @@ function mulberry(seed: number) {
   };
 }
 
-function Ads() {
-  const tex = useMemo(() => adsTexture(), []);
+function Ads({ local }: { local: boolean }) {
+  const tex = useMemo(() => adsTexture(local ? LOCAL_BRANDS : undefined), [local]);
   const goalTex = useMemo(() => goalBoardsTexture(), []);
   const mats = useMemo(() => {
     const a = new THREE.MeshBasicMaterial({ map: tex });
@@ -225,21 +277,32 @@ function Sky() {
   );
 }
 
-function Floodlights() {
-  const spots: [number, number][] = [
-    [-44, -14],
-    [44, -14],
-    [-44, 74],
-    [44, 74],
-  ];
+function Floodlights({ kind }: { kind: Layout['lights'] }) {
+  if (kind === 'none') return null;
+  // Lower down they're shorter, and in League Two one of them leans.
+  const h = kind === 'tall' ? 30 : kind === 'medium' ? 20 : 13;
+  const spots: [number, number][] =
+    kind === 'wonky'
+      ? [
+          [-41, -10],
+          [41, -10],
+          [-41, 60],
+          [41, 60],
+        ]
+      : [
+          [-44, -14],
+          [44, -14],
+          [-44, 74],
+          [44, 74],
+        ];
   return (
     <group>
       {spots.map(([x, z], i) => (
-        <group key={i} position={[x, 0, z]}>
-          <mesh position={[0, 15, 0]} material={toon('#8a94a8')}>
-            <boxGeometry args={[0.6, 30, 0.6]} />
+        <group key={i} position={[x, 0, z]} rotation={[kind === 'wonky' && i === 1 ? 0.12 : 0, 0, kind === 'wonky' && i === 1 ? -0.09 : 0]}>
+          <mesh position={[0, h / 2, 0]} material={toon('#8a94a8')}>
+            <boxGeometry args={[0.6, h, 0.6]} />
           </mesh>
-          <mesh position={[0, 30.5, 0]} rotation={[0, Math.atan2(-x, 30 - z), 0]}>
+          <mesh position={[0, h + 0.5, 0]} rotation={[0, Math.atan2(-x, 30 - z), 0]} scale={kind === 'tall' ? 1 : 0.6}>
             <boxGeometry args={[5, 2.6, 0.4]} />
             <meshBasicMaterial color="#fffbe6" />
           </mesh>
@@ -251,8 +314,9 @@ function Floodlights() {
 
 export function Stadium() {
   const pitch = useMemo(() => pitchTexture(), []);
-  // Drills happen at the training ground, not in front of a crowd.
-  const training = useGame((s) => (s.screen === 'play' && !!s.drill) || s.screen === 'drillEnd');
+  const venue = useVenue();
+  const training = venue === TRAINING;
+  const layout = LAYOUTS[Math.max(0, Math.min(4, venue))];
   return (
     <group>
       <Sky />
@@ -269,10 +333,11 @@ export function Stadium() {
         <TrainingGround />
       ) : (
         <>
-          <Ads />
-          <Stands />
-          <Crowd />
-          <Floodlights />
+          {layout.ads !== 'none' && <Ads local={layout.ads === 'local'} />}
+          <Stands stands={layout.stands} />
+          {layout.density > 0 && <Crowd stands={layout.stands} density={layout.density} />}
+          <Floodlights kind={layout.lights} />
+          <VenueProps tier={venue} />
         </>
       )}
     </group>

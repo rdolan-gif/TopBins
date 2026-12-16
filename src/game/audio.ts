@@ -259,6 +259,64 @@ class AudioEngine {
     this.thud(14);
   }
 
+  /** A few wonky notes from an ice-cream van over the road. */
+  chime() {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const notes = [659, 784, 880, 784, 659, 587, 523, 587];
+    notes.forEach((f, i) => {
+      const t = ctx.currentTime + i * 0.22;
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.value = f * (1 + (Math.random() - 0.5) * 0.02); // slightly out of tune, as they are
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.05, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+      o.connect(g).connect(this.master);
+      o.start(t);
+      o.stop(t + 0.22);
+    });
+  }
+
+  /** The superfan's drum: boom, boom, boom. */
+  drum() {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    [0, 0.42, 0.84].forEach((dt) => {
+      const t = ctx.currentTime + dt;
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(110, t);
+      o.frequency.exponentialRampToValueAtTime(45, t + 0.25);
+      g.gain.setValueAtTime(0.25, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+      o.connect(g).connect(this.master);
+      o.start(t);
+      o.stop(t + 0.32);
+    });
+  }
+
+  /** A dog that has found the ball. */
+  bark() {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    [0, 0.25].forEach((dt) => {
+      const t = ctx.currentTime + dt;
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(520, t);
+      o.frequency.exponentialRampToValueAtTime(260, t + 0.12);
+      g.gain.setValueAtTime(0.06, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      o.connect(g).connect(this.master);
+      o.start(t);
+      o.stop(t + 0.15);
+    });
+  }
+
   tick(high = false) {
     if (!this.ctx) return;
     const ctx = this.ctx;

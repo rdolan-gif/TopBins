@@ -55,7 +55,7 @@ function Fence({ from, to, h = 4 }: { from: [number, number]; to: [number, numbe
   );
 }
 
-function Tree({ x, z, s = 1 }: { x: number; z: number; s?: number }) {
+export function Tree({ x, z, s = 1 }: { x: number; z: number; s?: number }) {
   return (
     <group position={[x, 0, z]} scale={s}>
       <mesh position={[0, 1.6, 0]} material={toon('#7a2a22')}>
@@ -71,7 +71,7 @@ function Tree({ x, z, s = 1 }: { x: number; z: number; s?: number }) {
   );
 }
 
-function Car({ x, z, color }: { x: number; z: number; color: string }) {
+export function Car({ x, z, color }: { x: number; z: number; color: string }) {
   return (
     <group position={[x, 0, z]}>
       <mesh position={[0, 0.65, 0]} material={toon(color)}>
@@ -97,7 +97,7 @@ function Car({ x, z, color }: { x: number; z: number; color: string }) {
   );
 }
 
-function Bench({ x, z }: { x: number; z: number }) {
+export function Bench({ x, z }: { x: number; z: number }) {
   return (
     <group position={[x, 0, z]}>
       <mesh position={[0, 0.45, 0]} material={toon('#a02c2c')}>
